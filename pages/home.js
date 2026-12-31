@@ -180,10 +180,21 @@
     kidTimer = setTimeout(function () { layer.innerHTML = ''; }, 3850);
   }
 
-  function refreshAll() {
+  var lastBuildSig = '';
+  var lastBoardSig = '';
+
+  function refreshAll(force) {
     var st = HK.updateClockUI(db.settings);
-    renderBuilding(st);
-    renderBlackboard(st);
+    var bSig = [st.status, st.phase, db.settings.startTime || '', db.settings.lock || ''].join('|');
+    if (force || bSig !== lastBuildSig) {
+      lastBuildSig = bSig;
+      renderBuilding(st);
+    }
+    var bbSig = (st.isSunday ? 'sun' : 't' + thoughtIdx) + '|' + (db.settings.startTime || '');
+    if (force || bbSig !== lastBoardSig) {
+      lastBoardSig = bbSig;
+      renderBlackboard(st);
+    }
   }
 
   // Bind Magnetic Doors with Walkthrough Zoom to separate HTML pages
@@ -200,27 +211,29 @@
 
   document.getElementById('home-blackboard').addEventListener('click', triggerKid);
 
+  var cachedDb = HK_DB.getCachedDB();
+  if (cachedDb) db = cachedDb;
   HK.renderHeader('hk-header', { settings: db.settings });
-  refreshAll();
+  refreshAll(true);
 
   setInterval(function () {
-    refreshAll();
+    refreshAll(false);
   }, 1000);
 
   setInterval(function () {
     var st = HK.getClockState(db.settings);
     if (!st.isSunday) {
       thoughtIdx = (thoughtIdx + 1) % HK_DB.BLACKBOARD_THOUGHTS.length;
-      renderBlackboard(st);
+      refreshAll(false);
     }
   }, 6500);
 
   HK_DB.subscribeDB(
     function (liveDb) {
       db = liveDb;
-      HK.renderHeader('hk-header', { settings: db.settings });
-      refreshAll();
+      HK.updateHeaderBrand(db.settings);
+      refreshAll(false);
     },
-    function (status) { HK.setSyncBadge(status); }
+    function () {}
   );
 })();

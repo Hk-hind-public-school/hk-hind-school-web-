@@ -2,14 +2,14 @@
 (function () {
   'use strict';
 
-  var db = HK_DB.createEmptyDB();
-  var dbLoaded = false;
+  var cached = HK_DB.getCachedDB();
+  var db = cached || HK_DB.createEmptyDB();
+  var dbLoaded = !!cached;
 
   document.getElementById('login-crest-pin').innerHTML = HK.logoSVG({ compact: true });
   HK.renderHeader('hk-header', { settings: db.settings });
   setInterval(function () { HK.updateClockUI(db.settings); }, 1000);
 
-  // If already logged in as admin, offer quick redirect
   var existing = HK.getSession();
   if (existing && existing.role === 'admin') {
     window.location.replace('./admin.html');
@@ -36,10 +36,12 @@
     document.getElementById('login-heading').textContent = setup ? 'Admin Sign In' : 'Set Principal Login';
     document.getElementById('login-sub').textContent = setup
       ? 'Write your credentials on the board to enter.'
-      : 'Create your Admin ID and password (synced to all devices).';
+      : 'Create your Admin ID and password to get started.';
     document.getElementById('confirm-wrap').classList.toggle('hidden', setup);
     document.getElementById('login-submit-btn').textContent = setup ? 'Enter Principal Office →' : 'Save Login & Enter →';
   }
+
+  syncFormMode();
 
   function pulseChalk(field) {
     HK.playChalk();
@@ -83,7 +85,7 @@
     document.getElementById('login-error').classList.add('hidden');
 
     if (!dbLoaded) {
-      showErr('Connecting to Firebase… please wait 1 second and try again.');
+      showErr('Please wait a moment and try again.');
       return;
     }
 
@@ -98,11 +100,12 @@
       db.auth.admin = { id: idClean, password: pwClean, setupDone: true };
       HK_DB.patchSlices({ auth: db.auth }).then(function (status) {
         if (status === 'live') {
+          try { localStorage.setItem('hk_school_cache_v2', JSON.stringify(db)); } catch (er) {}
           HK.saveSession({ role: 'admin', id: idClean, name: 'Principal' }, remember);
           HK.playSuccess();
           HK.navigateWithWalkthrough('./admin.html');
         } else {
-          showErr('Could not save to Firebase (' + status + '). Check internet connection.');
+          showErr('Could not save login. Check your internet connection.');
         }
       });
       return;
@@ -118,25 +121,14 @@
     HK.navigateWithWalkthrough('./admin.html');
   });
 
-  // Load latest DB from Firebase RTDB
-  HK_DB.fetchDB().then(function (res) {
-    if (res.db) {
-      db = res.db;
-      dbLoaded = true;
-      HK.renderHeader('hk-header', { settings: db.settings });
-      syncFormMode();
-    } else {
-      showErr('Firebase connection failed (' + res.status + '). Check your internet.');
-    }
-    HK.setSyncBadge(res.status);
-  });
-
+  // Single live subscription (no duplicate fetchDB race!)
   HK_DB.subscribeDB(
     function (liveDb) {
       db = liveDb;
       dbLoaded = true;
+      HK.updateHeaderBrand(db.settings);
       syncFormMode();
     },
-    function (status) { HK.setSyncBadge(status); }
+    function () {}
   );
 })();

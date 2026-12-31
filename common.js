@@ -1,13 +1,16 @@
-/* H.K. Hind Public School — Shared Pure JS Helpers, Live Clock, Auto Sky, Sidebar & Bus SVG */
+/* H.K. Hind Public School — Shared Pure JS Helpers, Smooth Clock, Auto Sky, Sidebar & Graphics */
 (function (global) {
   'use strict';
 
   var MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var MONS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var SESSION_KEY = 'hk_school_session_v1';
   var SOUND_KEY = 'hk_sound_enabled_v1';
   var logoCounter = 0;
   var audioCtx = null;
+  var lastSkyPhase = '';
+  var lastSkySunday = '';
 
   var ADMIN_NAV = [
     { id: 'admin', href: './admin.html', label: 'Principal Doors', icon: '🚪' },
@@ -23,7 +26,7 @@
     { id: 'calendar', href: './calendar.html', label: 'Yearly Calendar', icon: '📅' },
     { id: 'leaves', href: './leaves.html', label: 'Staff Leaves', icon: '🗓️' },
     { id: 'notices', href: './notices.html', label: 'Notices', icon: '📢' },
-    { id: 'settings', href: './settings.html', label: 'Settings & Backup', icon: '⚙️' },
+    { id: 'settings', href: './settings.html', label: 'Settings', icon: '⚙️' },
   ];
 
   function pad(n) { return String(n).padStart(2, '0'); }
@@ -37,11 +40,39 @@
     var d = new Date();
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
+  function addDaysISO(iso, delta) {
+    var p = String(iso || todayISO()).split('-').map(Number);
+    var d = new Date(p[0], p[1] - 1, p[2]);
+    d.setDate(d.getDate() + delta);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function datesInRange(from, to) {
+    var out = [], cur = from, guard = 0;
+    if (!from || !to || from > to) return out;
+    while (cur <= to && guard < 180) {
+      out.push(cur);
+      cur = addDaysISO(cur, 1);
+      guard++;
+    }
+    return out;
+  }
   function fmtDate(iso) {
     if (!iso) return '—';
     var p = String(iso).split('-').map(Number);
     if (p.length !== 3 || isNaN(p[0])) return iso;
     return pad(p[2]) + ' ' + MONS[p[1] - 1] + ' ' + p[0];
+  }
+  function fmtDayLabel(iso) {
+    if (!iso) return '—';
+    var p = String(iso).split('-').map(Number);
+    if (p.length !== 3 || isNaN(p[0])) return iso;
+    var d = new Date(p[0], p[1] - 1, p[2]);
+    return DOW[d.getDay()].slice(0, 3) + ', ' + pad(p[2]) + ' ' + MONS[p[1] - 1] + ' ' + p[0];
+  }
+  function isSundayISO(iso) {
+    var p = String(iso || '').split('-').map(Number);
+    if (p.length !== 3 || isNaN(p[0])) return false;
+    return new Date(p[0], p[1] - 1, p[2]).getDay() === 0;
   }
   function timeToMin(hhmm) {
     if (!hhmm) return 0;
@@ -56,7 +87,7 @@
   function whatsappUrl(phone, text) {
     var digits = String(phone || '').replace(/\D/g, '');
     var full = digits.length === 10 ? '91' + digits : digits;
-    return 'https://wa.me/' + full + '?text=' + encodeURIComponent(text || '');
+    return (full ? 'https://wa.me/' + full : 'https://wa.me/') + '?text=' + encodeURIComponent(text || '');
   }
   function parseChaptersText(text) {
     return String(text || '').split(/\r?\n/).map(function (line) {
@@ -66,7 +97,13 @@
         .replace(/\s+/g, ' ').trim();
     }).filter(function (l) { return l.length >= 2; });
   }
-  function isDateInRange(date, from, to) { return date >= from && date <= to; }
+  function isDateInRange(date, from, to) { return !!date && !!from && !!to && date >= from && date <= to; }
+  function getApprovedLeave(db, personId, date) {
+    if (!db || !db.leaves || !personId || !date) return null;
+    return db.leaves.find(function (lv) {
+      return lv && lv.approved && lv.teacherId === personId && isDateInRange(date, lv.from, lv.to);
+    }) || null;
+  }
 
   /* ── Session ── */
   function getSession() {
@@ -95,7 +132,7 @@
     return s;
   }
 
-  /* ── Automatic Real-Time Clock & Sky Phase (No manual switcher!) ── */
+  /* ── Automatic Real-Time Clock & Sky Phase ── */
   function getClockState(settings) {
     var now = new Date();
     var startMin = timeToMin((settings && settings.startTime) || '08:00');
@@ -219,7 +256,7 @@
       textBlock + '</svg>';
   }
 
-  /* ── Custom Animated Yellow School Bus SVG (For Drivers!) ── */
+  /* ── Custom Animated Yellow School Bus SVG ── */
   function schoolBusSVG(routeLabel) {
     var txt = esc(routeLabel || 'H.K. HIND SCHOOL BUS');
     return (
@@ -248,6 +285,57 @@
     );
   }
 
+  /* ── Custom Festival / Holiday Illustrated Graphics (Yearly Calendar 2027-28) ── */
+  function festivalGraphic(name, type) {
+    var n = String(name || '').toLowerCase();
+    if (n.indexOf('diwali') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#fff7ed" stroke="#f59e0b" stroke-width="1.5"/><path d="M18 6 C21 11 22 14 18 17 C14 14 15 11 18 6 Z" fill="#f97316"/><path d="M18 9 C19.5 12 20 13.5 18 15.5 C16 13.5 16.5 12 18 9 Z" fill="#fde047"/><path d="M8 20 Q18 29 28 20 L25 26 Q18 30 11 26 Z" fill="#b45309"/><ellipse cx="18" cy="20" rx="10" ry="3.2" fill="#d97706"/></svg>';
+    }
+    if (n.indexOf('holi') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#fdf2f8" stroke="#ec4899" stroke-width="1.5"/><circle cx="13" cy="15" r="5" fill="#ec4899" opacity="0.88"/><circle cx="22" cy="14" r="5" fill="#06b6d4" opacity="0.85"/><circle cx="18" cy="22" r="5.5" fill="#eab308" opacity="0.88"/><circle cx="23" cy="22" r="3" fill="#8b5cf6" opacity="0.85"/></svg>';
+    }
+    if (n.indexOf('independence') !== -1 || n.indexOf('republic') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#f0f9ff" stroke="#1d4ed8" stroke-width="1.5"/><rect x="10" y="9" width="2" height="19" rx="1" fill="#475569"/><rect x="12" y="10" width="16" height="4" fill="#ff9933"/><rect x="12" y="14" width="16" height="4" fill="#ffffff"/><circle cx="20" cy="16" r="1.4" fill="none" stroke="#072754" stroke-width="0.9"/><rect x="12" y="18" width="16" height="4" fill="#138808"/></svg>';
+    }
+    if (n.indexOf('christmas') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/><polygon points="18,6 26,18 10,18" fill="#16a34a"/><polygon points="18,12 28,25 8,25" fill="#15803d"/><rect x="16" y="25" width="4" height="5" fill="#78350f"/><circle cx="18" cy="6" r="2.2" fill="#facc15"/><circle cx="14" cy="21" r="1.4" fill="#ef4444"/><circle cx="22" cy="20" r="1.4" fill="#fbbf24"/></svg>';
+    }
+    if (n.indexOf('eid') !== -1 || n.indexOf('id-ul') !== -1 || n.indexOf('muharram') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#f0fdf4" stroke="#0f766e" stroke-width="1.5"/><path d="M21 9 A9 9 0 1 0 21 27 A7 7 0 1 1 21 9 Z" fill="#0f766e"/><polygon points="24,13 25,15.5 27.5,15.5 25.5,17 26.3,19.5 24,18 21.7,19.5 22.5,17 20.5,15.5 23,15.5" fill="#f59e0b"/></svg>';
+    }
+    if (n.indexOf('raksha') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#fef2f2" stroke="#e11d48" stroke-width="1.5"/><line x1="6" y1="18" x2="30" y2="18" stroke="#f59e0b" stroke-width="3" stroke-linecap="round"/><circle cx="18" cy="18" r="5.5" fill="#e11d48" stroke="#fde047" stroke-width="2"/><circle cx="18" cy="18" r="2" fill="#fef08a"/></svg>';
+    }
+    if (n.indexOf('janmashtami') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#eef2ff" stroke="#4338ca" stroke-width="1.5"/><ellipse cx="18" cy="15" rx="7" ry="10" fill="#0d9488" transform="rotate(-18 18 15)"/><ellipse cx="18" cy="14" rx="4" ry="6" fill="#2563eb" transform="rotate(-18 18 14)"/><circle cx="18" cy="14" r="2" fill="#fde047"/></svg>';
+    }
+    if (n.indexOf('dussehra') !== -1 || n.indexOf('ram navami') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/><path d="M12 27 Q25 18 12 9" fill="none" stroke="#b45309" stroke-width="2.6" stroke-linecap="round"/><line x1="12" y1="9" x2="12" y2="27" stroke="#92400e" stroke-width="1.2"/><line x1="9" y1="18" x2="27" y2="18" stroke="#dc2626" stroke-width="2.2"/><polygon points="28,18 24,15.5 24,20.5" fill="#dc2626"/></svg>';
+    }
+    if (n.indexOf('gandhi') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/><circle cx="12.5" cy="18" r="4.5" fill="none" stroke="#0f172a" stroke-width="1.8"/><circle cx="23.5" cy="18" r="4.5" fill="none" stroke="#0f172a" stroke-width="1.8"/><line x1="17" y1="18" x2="19" y2="18" stroke="#0f172a" stroke-width="1.8"/></svg>';
+    }
+    if (n.indexOf('summer') !== -1 || n.indexOf('makar') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#fefce8" stroke="#eab308" stroke-width="1.5"/><circle cx="18" cy="18" r="6" fill="#f59e0b"/><g stroke="#f59e0b" stroke-width="2" stroke-linecap="round"><line x1="18" y1="7" x2="18" y2="10"/><line x1="18" y1="26" x2="18" y2="29"/><line x1="7" y1="18" x2="10" y2="18"/><line x1="26" y1="18" x2="29" y2="18"/><line x1="10.2" y1="10.2" x2="12.4" y2="12.4"/><line x1="23.6" y1="23.6" x2="25.8" y2="25.8"/><line x1="25.8" y1="10.2" x2="23.6" y2="12.4"/><line x1="12.4" y1="23.6" x2="10.2" y2="25.8"/></g></svg>';
+    }
+    if (n.indexOf('winter') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/><g stroke="#2563eb" stroke-width="2" stroke-linecap="round"><line x1="18" y1="8" x2="18" y2="28"/><line x1="9" y1="13" x2="27" y2="23"/><line x1="27" y1="13" x2="9" y2="23"/></g></svg>';
+    }
+    if (n.indexOf('saraswati') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#fefce8" stroke="#ca8a04" stroke-width="1.5"/><path d="M9 22 Q14 14 18 20 Q22 14 27 22 Q22 25 18 23 Q14 25 9 22 Z" fill="#fef08a" stroke="#b45309" stroke-width="1.5"/><circle cx="18" cy="12" r="3" fill="#f59e0b"/></svg>';
+    }
+    if (n.indexOf('shivaratri') !== -1) {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/><path d="M18 8 L18 28 M12 11 Q12 19 18 19 Q24 19 24 11" fill="none" stroke="#6d28d9" stroke-width="2.2" stroke-linecap="round"/></svg>';
+    }
+    if (type === 'exam') {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#fff1f2" stroke="#be123c" stroke-width="1.5"/><rect x="11" y="9" width="14" height="18" rx="2" fill="#fff" stroke="#be123c" stroke-width="1.8"/><line x1="14" y1="14" x2="22" y2="14" stroke="#be123c" stroke-width="1.6"/><line x1="14" y1="18" x2="22" y2="18" stroke="#be123c" stroke-width="1.6"/><line x1="14" y1="22" x2="19" y2="22" stroke="#be123c" stroke-width="1.6"/></svg>';
+    }
+    if (type === 'function' || type === 'event') {
+      return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/><polygon points="18,8 21,15 28,15.5 22.5,20 24.3,27 18,23 11.7,27 13.5,20 8,15.5 15,15" fill="#f59e0b" stroke="#072754" stroke-width="1"/></svg>';
+    }
+    return '<svg viewBox="0 0 36 36" class="fest-svg"><circle cx="18" cy="18" r="17" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/><circle cx="18" cy="18" r="7" fill="#10b981"/><path d="M14.5 18 L17 20.5 L21.5 15.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+
   /* ── Ambient Sky ── */
   function initSky(settings) {
     if (!document.getElementById('hk-sky')) {
@@ -272,12 +360,19 @@
       document.body.insertBefore(hills, document.body.firstChild.nextSibling);
     }
     var st = getClockState(settings);
-    document.body.setAttribute('data-phase', st.phase);
-    document.body.setAttribute('data-sunday', st.isSunday ? 'true' : 'false');
+    var sunStr = st.isSunday ? 'true' : 'false';
+    if (st.phase !== lastSkyPhase) {
+      document.body.setAttribute('data-phase', st.phase);
+      lastSkyPhase = st.phase;
+    }
+    if (sunStr !== lastSkySunday) {
+      document.body.setAttribute('data-sunday', sunStr);
+      lastSkySunday = sunStr;
+    }
     return st;
   }
 
-  /* ── Shared Glass Header ── */
+  /* ── Shared Glass Header (No Sync Pill, Ultra-Smooth Clock) ── */
   function renderHeader(targetId, opts) {
     opts = opts || {};
     var el = document.getElementById(targetId); if (!el) return;
@@ -289,19 +384,18 @@
       '<div class="header-bar glass-strong">' +
         '<div class="header-left">' +
           menuBtn +
-          '<a class="brand-link" href="' + esc(mapsUrl) + '" target="_blank" rel="noopener noreferrer" title="Open location in Google Maps">' +
+          '<a class="brand-link" id="hk-brand-link" href="' + esc(mapsUrl) + '" target="_blank" rel="noopener noreferrer" title="Open location in Google Maps">' +
             '<span class="brand-badge">' + logoSVG({ compact: true }) + '</span>' +
             '<span class="brand-text">' +
-              '<span class="brand-title">' + esc(name) + '</span>' +
+              '<span class="brand-title" id="hk-brand-title">' + esc(name) + '</span>' +
               '<span class="brand-sub">📍 Vidhipur · Bisawar · Hathras</span>' +
             '</span>' +
           '</a>' +
         '</div>' +
         '<div class="header-right">' +
-          '<span id="hk-sync-pill" class="sync-dot connecting"><span class="sync-led"></span><span class="sync-label">Sync</span></span>' +
           '<button type="button" id="hk-clock-btn" class="clock-btn" title="Tap to ring school bell!">' +
             '<span id="hk-bell-icon" class="clock-bell">🔔</span>' +
-            '<span><div id="hk-clock-time" class="clock-time">--:--:--</div><div id="hk-clock-date" class="clock-date">Loading</div></span>' +
+            '<span class="clock-meta"><div id="hk-clock-time" class="clock-time tabular-nums">--:--:--</div><div id="hk-clock-date" class="clock-date">Loading</div></span>' +
           '</button>' +
         '</div>' +
       '</div>';
@@ -316,28 +410,40 @@
     updateClockUI(opts.settings);
   }
 
+  function updateHeaderBrand(settings) {
+    var name = (settings && settings.schoolName) || 'H.K. Hind Public School';
+    var tEl = document.getElementById('hk-brand-title');
+    if (tEl && tEl.textContent !== name) tEl.textContent = name;
+  }
+
   function updateClockUI(settings) {
     var st = initSky(settings);
-    var tEl = document.getElementById('hk-clock-time'), dEl = document.getElementById('hk-clock-date');
+    var tEl = document.getElementById('hk-clock-time');
+    var dEl = document.getElementById('hk-clock-date');
     if (tEl && tEl.textContent !== st.timeStr) {
-      tEl.textContent = st.timeStr; tEl.classList.remove('animate-digit-flip'); void tEl.offsetWidth; tEl.classList.add('animate-digit-flip');
+      tEl.textContent = st.timeStr;
     }
-    if (dEl) dEl.textContent = st.isSunday ? 'Sunday · Holiday' : st.dateStr;
+    var dateTxt = st.isSunday ? 'Sunday · Holiday' : st.dateStr;
+    if (dEl && dEl.textContent !== dateTxt) {
+      dEl.textContent = dateTxt;
+    }
     return st;
   }
 
-  function setSyncBadge(status) {
-    var el = document.getElementById('hk-sync-pill'); if (!el) return;
-    el.className = 'sync-dot';
-    var lbl = el.querySelector('.sync-label');
-    if (status === 'live') { if (lbl) lbl.textContent = 'Live'; }
-    else if (status === 'connecting') { el.classList.add('connecting'); if (lbl) lbl.textContent = 'Sync'; }
-    else { el.classList.add('offline'); if (lbl) lbl.textContent = 'Offline'; }
-  }
+  // Silent no-op so existing callers stay clean without any visible Sync UI
+  function setSyncBadge() {}
 
   /* ── Shared Admin Console Sidebar + Mobile Drawer ── */
   function mountAdminChrome(activePageId, settings) {
-    renderHeader('hk-header', { settings: settings, showMenu: true });
+    if (!document.getElementById('hk-clock-time')) {
+      renderHeader('hk-header', { settings: settings, showMenu: true });
+    } else {
+      updateHeaderBrand(settings);
+      updateClockUI(settings);
+    }
+
+    var sb = document.getElementById('admin-sidebar');
+    if (sb && sb.getAttribute('data-mounted') === activePageId) return;
 
     var navHtml = ADMIN_NAV.map(function (item) {
       return '<a href="' + item.href + '" class="nav-item' + (item.id === activePageId ? ' active' : '') + '">' +
@@ -350,11 +456,11 @@
         '<button type="button" data-hk-logout class="nav-item" style="border:0;background:transparent;color:#be123c;width:100%;text-align:left;cursor:pointer;"><span class="nav-ic">🚪</span><span>Sign Out</span></button>' +
       '</div>';
 
-    var sb = document.getElementById('admin-sidebar');
     if (sb) {
       sb.innerHTML =
         '<div class="sidebar-head"><div><span class="sidebar-kicker">Principal Office</span><span class="sidebar-title">Admin Console</span></div></div>' +
         '<div class="sidebar-scroll">' + navHtml + '</div>' + footHtml;
+      sb.setAttribute('data-mounted', activePageId);
     }
 
     function bindLogout(container) {
@@ -389,13 +495,13 @@
     ov.className = 'walkthrough-overlay';
     ov.innerHTML = '<div style="width:110px;height:110px;">' + logoSVG({ compact: true }) + '</div>';
     document.body.appendChild(ov);
-    setTimeout(function () { window.location.href = url; }, 520);
+    setTimeout(function () { window.location.href = url; }, 440);
   }
   function toast(msg, kind) {
     var wrap = document.getElementById('hk-toast-wrap');
     if (!wrap) { wrap = document.createElement('div'); wrap.id = 'hk-toast-wrap'; wrap.className = 'toast-wrap'; document.body.appendChild(wrap); }
     var t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg;
-    wrap.appendChild(t); setTimeout(function () { t.remove(); }, 3200);
+    wrap.appendChild(t); setTimeout(function () { t.remove(); }, 3000);
   }
   function compressImage(file) {
     return new Promise(function (resolve, reject) {
@@ -417,15 +523,18 @@
   }
 
   global.HK = {
-    ADMIN_NAV: ADMIN_NAV,
-    pad: pad, uid: uid, esc: esc, todayISO: todayISO, fmtDate: fmtDate,
+    MONS: MONS, MONS_FULL: MONS_FULL, DOW: DOW, ADMIN_NAV: ADMIN_NAV,
+    pad: pad, uid: uid, esc: esc, todayISO: todayISO, addDaysISO: addDaysISO,
+    datesInRange: datesInRange, fmtDate: fmtDate, fmtDayLabel: fmtDayLabel, isSundayISO: isSundayISO,
     timeToMin: timeToMin, inr: inr, clsLabel: clsLabel, initials: initials,
-    whatsappUrl: whatsappUrl, parseChaptersText: parseChaptersText, isDateInRange: isDateInRange,
+    whatsappUrl: whatsappUrl, parseChaptersText: parseChaptersText,
+    isDateInRange: isDateInRange, getApprovedLeave: getApprovedLeave,
     getSession: getSession, saveSession: saveSession, clearSession: clearSession, requireAdmin: requireAdmin,
     getClockState: getClockState, isSoundEnabled: isSoundEnabled, setSoundEnabled: setSoundEnabled,
     playBell: playBell, playChalk: playChalk, playDoorChime: playDoorChime, playSuccess: playSuccess,
-    logoSVG: logoSVG, schoolBusSVG: schoolBusSVG, initSky: initSky,
-    renderHeader: renderHeader, updateClockUI: updateClockUI, setSyncBadge: setSyncBadge,
+    logoSVG: logoSVG, schoolBusSVG: schoolBusSVG, festivalGraphic: festivalGraphic, initSky: initSky,
+    renderHeader: renderHeader, updateHeaderBrand: updateHeaderBrand,
+    updateClockUI: updateClockUI, setSyncBadge: setSyncBadge,
     mountAdminChrome: mountAdminChrome, navigateWithWalkthrough: navigateWithWalkthrough,
     toast: toast, compressImage: compressImage,
   };

@@ -1,8 +1,9 @@
-/* User / Staff Portal Page Script (user.html) — Live Firebase RTDB + Animated School Bus */
+/* User / Staff Portal Page Script (user.html) — Animated School Bus + Leave Lock + WhatsApp Diary */
 (function () {
   'use strict';
 
-  var db = HK_DB.createEmptyDB();
+  var cached = HK_DB.getCachedDB();
+  var db = cached || HK_DB.createEmptyDB();
   var session = HK.getSession();
   if (session && session.role === 'admin') session = null;
 
@@ -14,6 +15,10 @@
   var sylCls = '1';
   var sylSubj = 'Hindi';
   var popupCheckedFor = '';
+
+  function cacheNow() {
+    try { localStorage.setItem('hk_school_cache_v2', JSON.stringify(db)); } catch (e) {}
+  }
 
   function getRoles() {
     var list = [
@@ -50,6 +55,8 @@
   }
 
   function getSelfAtt(date) {
+    var lv = HK.getApprovedLeave(db, session.id, date);
+    if (lv) return 'L';
     var day = ensureDay(date);
     if (session.role === 'teacher') return day.teachers[session.id] || '';
     if (session.role === 'driver') return day.drivers[session.id] || '';
@@ -58,6 +65,11 @@
   }
 
   function setSelfAtt(date, status) {
+    var lv = HK.getApprovedLeave(db, session.id, date);
+    if (lv) {
+      HK.toast('You are on approved leave today.', 'err');
+      return Promise.resolve();
+    }
     var day = ensureDay(date), st = HK.getClockState(db.settings);
     if (session.role === 'teacher') day.teachers[session.id] = status;
     else if (session.role === 'driver') day.drivers[session.id] = status;
@@ -67,10 +79,10 @@
     }
     if (!db.stamps[date]) db.stamps[date] = {};
     db.stamps[date][session.id] = { at: st.timeStr, late: status === 'H', by: 'self' };
+    cacheNow();
     return HK_DB.patchSlices({ att: db.att, stamps: db.stamps }).then(function (s) {
-      HK.setSyncBadge(s);
       if (s === 'live') { HK.playSuccess(); HK.toast('Marked: ' + (status === 'P' ? 'Present' : status === 'H' ? 'Half Day' : 'Absent'), 'ok'); }
-      else HK.toast('Sync failed: ' + s, 'err');
+      else HK.toast('Could not save. Check internet.', 'err');
       render();
     });
   }
@@ -79,6 +91,7 @@
     if (!session) return;
     var today = HK.todayISO(), key = session.id + '__' + today;
     if (popupCheckedFor === key) return;
+    if (HK.getApprovedLeave(db, session.id, today)) { popupCheckedFor = key; return; }
     if (getSelfAtt(today)) { popupCheckedFor = key; return; }
     var st = HK.getClockState(db.settings);
     if (st.isSunday) return;
@@ -203,15 +216,16 @@
         var ex1 = (document.getElementById('ua-ex1') && document.getElementById('ua-ex1').value.trim()) || '';
         var ex2 = (document.getElementById('ua-ex2') && document.getElementById('ua-ex2').value.trim()) || '';
         var id = HK.uid(r.kind === 'teacher' ? 'tc' : r.kind === 'driver' ? 'dr' : 'cs'), slices = {};
-        if (r.kind === 'teacher') { db.teachers.push({ id: id, name: nm, subject: ex1, classes: ex2, phone: ph, qualification: '', active: true, isNew: true }); slices.teachers = db.teachers; }
-        else if (r.kind === 'driver') { db.drivers.push({ id: id, name: nm, phone: ph, vehicle: ex1, route: ex2, active: true, isNew: true }); slices.drivers = db.drivers; }
-        else { db.customStaff.push({ id: id, roleId: r.roleId, name: nm, phone: ph, duty: ex1, active: true, isNew: true }); slices.customStaff = db.customStaff; }
+        if (r.kind === 'teacher') { db.teachers.push({ id: id, name: nm, subject: ex1, classes: ex2, phone: ph, qualification: '', active: true }); slices.teachers = db.teachers; }
+        else if (r.kind === 'driver') { db.drivers.push({ id: id, name: nm, phone: ph, vehicle: ex1, route: ex2, active: true }); slices.drivers = db.drivers; }
+        else { db.customStaff.push({ id: id, roleId: r.roleId, name: nm, phone: ph, duty: ex1, active: true }); slices.customStaff = db.customStaff; }
         db.auth.staff[id] = { id: uidC, pin: pinC, roleKey: r.kind === 'custom' ? r.roleId : r.kind };
         slices.auth = db.auth;
+        cacheNow();
         HK_DB.patchSlices(slices).then(function (st) {
-          if (st !== 'live') { err.textContent = 'Sync failed: ' + st; err.classList.remove('hidden'); return; }
+          if (st !== 'live') { err.textContent = 'Could not register right now. Check connection.'; err.classList.remove('hidden'); return; }
           session = r.kind === 'custom' ? { role: 'custom', roleId: r.roleId, roleName: r.name, id: id, staffId: uidC, name: nm } : { role: r.kind, id: id, staffId: uidC, name: nm };
-          HK.saveSession(session, true); HK.playSuccess(); HK.toast('Registered & synced with Admin!', 'ok');
+          HK.saveSession(session, true); HK.playSuccess(); HK.toast('Registered successfully!', 'ok');
           render(); maybeShowFirstLoginPopup();
         });
         return;
@@ -234,6 +248,9 @@
 
   function renderDashboard(root) {
     var perms = currentPerms(), st = HK.getClockState(db.settings);
+    var today = HK.todayISO();
+    var todayLeave = HK.getApprovedLeave(db, session.id, today);
+
     var tabs = [{ id: 'self', label: '✅ My Attendance' }];
     if (perms.canMarkStudents) tabs.push({ id: 'class_att', label: '🎒 Class Attendance' });
     if (perms.canUploadDiary) tabs.push({ id: 'diary', label: '📔 Diary & Photo' });
@@ -241,6 +258,15 @@
     tabs.push({ id: 'notices', label: '📢 Notices' });
     tabs.push({ id: 'leave', label: '🗓️ Leave' });
     if (!tabs.some(function (t) { return t.id === userTab; })) userTab = 'self';
+
+    var leaveBanner = todayLeave
+      ? '<section class="leave-banner">' +
+          '<div><div style="font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#4338ca;">Approved Leave Active</div>' +
+          '<h2 class="font-display" style="margin:2px 0 3px;font-size:21px;">You are on leave today</h2>' +
+          '<p style="margin:0;font-size:13px;">' + HK.fmtDate(todayLeave.from) + ' → ' + HK.fmtDate(todayLeave.to) + (todayLeave.reason ? ' · ' + HK.esc(todayLeave.reason) : '') + '</p></div>' +
+          '<span class="chip chip-blue" style="font-size:12.5px;padding:6px 12px;">Leave (L)</span>' +
+        '</section>'
+      : '';
 
     var driverRec = session.role === 'driver' ? db.drivers.find(function (d) { return d.id === session.id; }) : null;
     var driverCard = driverRec ? '<section class="bus-showcase">' +
@@ -255,12 +281,13 @@
       '<div class="space-y-4">' +
         '<section class="hero-banner glass-navy">' +
           '<div style="min-width:0;flex:1 1 220px;">' +
-            '<div class="hb-kicker">' + HK.esc(session.roleName || session.role) + ' Portal · Live Firebase</div>' +
+            '<div class="hb-kicker">' + HK.esc(session.roleName || session.role) + ' Portal</div>' +
             '<h1 class="hb-title">' + st.greeting + ', ' + HK.esc(session.name) + '</h1>' +
-            '<p class="hb-sub">ID: ' + HK.esc(session.staffId) + ' · All updates appear instantly in Principal Admin.</p>' +
+            '<p class="hb-sub">ID: ' + HK.esc(session.staffId) + '</p>' +
           '</div>' +
           '<div class="flex-row"><a href="./home.html" class="btn btn-ghost btn-sm">🏫 Home</a><button type="button" id="u-out" class="btn btn-danger btn-sm">Logout</button></div>' +
         '</section>' +
+        leaveBanner +
         driverCard +
         '<nav class="tabs-bar">' + tabs.map(function (t) {
           return '<button type="button" class="tab-btn' + (userTab === t.id ? ' active' : '') + '" data-ut="' + t.id + '">' + t.label + '</button>';
@@ -282,21 +309,24 @@
 
   function renderSelf(p) {
     var today = HK.todayISO(), cur = getSelfAtt(today), sp = (db.stamps[today] && db.stamps[today][session.id]) || null;
+    var lv = HK.getApprovedLeave(db, session.id, today);
     var hist = [];
     Object.keys(db.att || {}).sort().reverse().slice(0, 14).forEach(function (dt) {
-      var d = db.att[dt] || {}, v = session.role === 'teacher' ? (d.teachers || {})[session.id] : session.role === 'driver' ? (d.drivers || {})[session.id] : ((d.custom || {})[session.roleId] || {})[session.id];
+      var lvD = HK.getApprovedLeave(db, session.id, dt);
+      var d = db.att[dt] || {}, v = lvD ? 'L' : (session.role === 'teacher' ? (d.teachers || {})[session.id] : session.role === 'driver' ? (d.drivers || {})[session.id] : ((d.custom || {})[session.roleId] || {})[session.id]);
       if (v) {
         var stp = (db.stamps[dt] && db.stamps[dt][session.id]) || null;
-        hist.push('<tr><td>' + HK.fmtDate(dt) + '</td><td><span class="chip ' + (v === 'P' ? 'chip-green' : v === 'H' ? 'chip-amber' : 'chip-red') + '">' + (v === 'P' ? 'Present' : v === 'H' ? 'Half Day' : 'Absent') + '</span></td><td>' + (stp ? HK.esc(stp.at) : '—') + '</td></tr>');
+        hist.push('<tr><td>' + HK.fmtDate(dt) + '</td><td><span class="chip ' + (v === 'P' ? 'chip-green' : v === 'H' ? 'chip-amber' : v === 'L' ? 'chip-blue' : 'chip-red') + '">' + (v === 'P' ? 'Present' : v === 'H' ? 'Half Day' : v === 'L' ? 'On Leave' : 'Absent') + '</span></td><td>' + (stp ? HK.esc(stp.at) : '—') + '</td></tr>');
       }
     });
     p.innerHTML = '<section class="panel glass-strong space-y-4">' +
-      '<div class="panel-head"><h2 class="panel-title">Today — ' + HK.fmtDate(today) + '</h2>' + (sp ? '<span class="chip chip-blue">In at ' + HK.esc(sp.at) + '</span>' : '') + '</div>' +
-      '<div class="flex-row">' +
-        '<button type="button" class="btn ' + (cur === 'P' ? 'btn-success' : 'btn-ghost') + '" data-sf="P">✓ Present (P)</button>' +
-        '<button type="button" class="btn ' + (cur === 'H' ? 'btn-gold' : 'btn-ghost') + '" data-sf="H">Half Day (H)</button>' +
-        '<button type="button" class="btn ' + (cur === 'A' ? 'btn-danger' : 'btn-ghost') + '" data-sf="A">Absent (A)</button>' +
-      '</div>' +
+      '<div class="panel-head"><h2 class="panel-title">Today — ' + HK.fmtDate(today) + '</h2>' + (sp && !lv ? '<span class="chip chip-blue">In at ' + HK.esc(sp.at) + '</span>' : '') + '</div>' +
+      (lv ? '<div style="padding:14px;border-radius:14px;background:#eef2ff;border:1px solid #818cf8;color:#312e81;font-weight:700;font-size:13.5px;">You are on leave (' + HK.fmtDate(lv.from) + ' → ' + HK.fmtDate(lv.to) + '). Attendance marking is locked for these days.</div>'
+        : '<div class="flex-row">' +
+            '<button type="button" class="btn ' + (cur === 'P' ? 'btn-success' : 'btn-ghost') + '" data-sf="P">✓ Present (P)</button>' +
+            '<button type="button" class="btn ' + (cur === 'H' ? 'btn-gold' : 'btn-ghost') + '" data-sf="H">Half Day (H)</button>' +
+            '<button type="button" class="btn ' + (cur === 'A' ? 'btn-danger' : 'btn-ghost') + '" data-sf="A">Absent (A)</button>' +
+          '</div>') +
       '<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Status</th><th>Time</th></tr></thead><tbody>' +
         (hist.length ? hist.join('') : '<tr><td colspan="3" style="text-align:center;padding:18px;">No history yet.</td></tr>') +
       '</tbody></table></div></section>';
@@ -314,22 +344,34 @@
         }).join('') : '<tr><td colspan="2" style="text-align:center;padding:18px;">No students in ' + HK.clsLabel(attCls) + ' yet.</td></tr>') +
       '</tbody></table></div></section>';
     document.getElementById('uc').onchange = function () { attCls = this.value; render(); };
-    document.getElementById('uall').onclick = function () { sts.forEach(function (s) { day.students[s.id] = 'P'; }); HK_DB.patchSlices({ att: db.att }).then(function () { HK.toast('Saved to Admin!', 'ok'); render(); }); };
-    p.querySelectorAll('[data-si]').forEach(function (b) { b.onclick = function () { day.students[b.getAttribute('data-si')] = b.getAttribute('data-sv'); HK_DB.patchSlices({ att: db.att }).then(function () { HK.toast('Saved!', 'ok'); render(); }); }; });
+    document.getElementById('uall').onclick = function () { sts.forEach(function (s) { day.students[s.id] = 'P'; }); cacheNow(); HK_DB.patchSlices({ att: db.att }).then(function () { HK.toast('Saved!', 'ok'); render(); }); };
+    p.querySelectorAll('[data-si]').forEach(function (b) { b.onclick = function () { day.students[b.getAttribute('data-si')] = b.getAttribute('data-sv'); cacheNow(); HK_DB.patchSlices({ att: db.att }).then(function () { HK.toast('Saved!', 'ok'); render(); }); }; });
   }
 
   function renderDiary(p) {
     var today = HK.todayISO(), map = (db.diaryPhotos[today] && db.diaryPhotos[today][diaryCls]) || {};
     var list = Object.keys(map).map(function (k) { return map[k]; }).filter(Boolean);
+    var savedNote = (db.diaryMeta && typeof db.diaryMeta[today + '__' + diaryCls] === 'string') ? db.diaryMeta[today + '__' + diaryCls] : '';
     p.innerHTML = '<section class="panel glass-strong space-y-4">' +
-      '<div class="panel-head"><h2 class="panel-title">Upload Diary Photo</h2><select id="udc" class="select" style="width:auto;">' + HK_DB.CLASSES.map(function (c) { return '<option value="' + c + '"' + (c === diaryCls ? ' selected' : '') + '>' + HK.clsLabel(c) + '</option>'; }).join('') + '</select></div>' +
-      '<form id="udf" class="form-grid"><div class="field"><label>Homework Note</label><input id="udn" class="input" required placeholder="e.g. Hindi Ch 2"/></div><div class="field"><label>Photo</label><input id="udi" type="file" accept="image/*" class="input" required/></div><div class="field" style="justify-content:flex-end;"><button type="submit" class="btn btn-gold">Upload →</button></div></form>' +
-      (list.length ? '<div class="photo-grid">' + list.map(function (ph) { return '<div class="photo-card"><img src="' + HK.esc(ph.dataUrl) + '" alt="' + HK.esc(ph.name) + '"/><div class="photo-card-body"><strong>' + HK.esc(ph.name) + '</strong></div></div>'; }).join('') + '</div>' : '<div class="empty-state">No diary uploaded for ' + HK.clsLabel(diaryCls) + ' today.</div>') +
+      '<div class="panel-head"><h2 class="panel-title">Class Diary</h2><select id="udc" class="select" style="width:auto;">' + HK_DB.CLASSES.map(function (c) { return '<option value="' + c + '"' + (c === diaryCls ? ' selected' : '') + '>' + HK.clsLabel(c) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label>Homework Note</label><textarea id="udn" class="textarea" placeholder="Write today\'s homework...">' + HK.esc(savedNote) + '</textarea></div>' +
+      '<div class="diary-actions">' +
+        '<button type="button" id="ud-save" class="btn btn-primary">💾 Save Note</button>' +
+        '<label class="btn btn-gold file-btn">🖼️ Select Photo<input id="udi" type="file" accept="image/*"/></label>' +
+        '<label class="btn btn-ghost file-btn">📷 Click Photo<input id="udcam" type="file" accept="image/*" capture="environment"/></label>' +
+        '<button type="button" id="ud-wa" class="btn btn-success">📲 WhatsApp Share</button>' +
+      '</div>' +
+      (list.length ? '<div class="photo-grid">' + list.map(function (ph) { return '<div class="photo-card"><img src="' + HK.esc(ph.dataUrl) + '" alt="' + HK.esc(ph.name) + '"/><div class="photo-card-body"><strong>' + HK.esc(ph.name) + '</strong></div></div>'; }).join('') + '</div>' : '<div class="empty-state">No diary photo uploaded for ' + HK.clsLabel(diaryCls) + ' today.</div>') +
       '</section>';
     document.getElementById('udc').onchange = function () { diaryCls = this.value; render(); };
-    document.getElementById('udf').onsubmit = function (e) {
-      e.preventDefault(); var f = document.getElementById('udi').files[0]; if (!f) return;
-      var note = document.getElementById('udn').value.trim();
+    document.getElementById('ud-save').onclick = function () {
+      var note = document.getElementById('udn').value.trim(); if (!note) return;
+      db.diaryMeta[today + '__' + diaryCls] = note;
+      db.diarySent[today + '__' + diaryCls] = new Date().toISOString();
+      cacheNow(); HK_DB.patchSlices({ diaryMeta: db.diaryMeta, diarySent: db.diarySent }).then(function () { HK.toast('Diary saved!', 'ok'); render(); });
+    };
+    function uploadFile(f) {
+      var note = document.getElementById('udn').value.trim() || (HK.clsLabel(diaryCls) + ' Diary');
       HK.compressImage(f).then(function (dataUrl) {
         var ph = { id: HK.uid('dp'), date: today, cls: diaryCls, name: note, dataUrl: dataUrl, createdAt: Date.now(), uploadedBy: session.name };
         return HK_DB.uploadDiaryPhoto(ph).then(function (st) {
@@ -338,9 +380,17 @@
           if (!db.diaryPhotos[today][diaryCls]) db.diaryPhotos[today][diaryCls] = {};
           db.diaryPhotos[today][diaryCls][ph.id] = ph;
           db.diarySent[today + '__' + diaryCls] = new Date().toISOString();
-          HK_DB.patchSlices({ diarySent: db.diarySent }).then(function () { HK.toast('Visible to Admin live!', 'ok'); render(); });
+          if (note) db.diaryMeta[today + '__' + diaryCls] = note;
+          cacheNow(); HK_DB.patchSlices({ diarySent: db.diarySent, diaryMeta: db.diaryMeta }).then(function () { HK.toast('Diary photo saved!', 'ok'); render(); });
         });
       });
+    }
+    document.getElementById('udi').onchange = function () { if (this.files && this.files[0]) uploadFile(this.files[0]); };
+    document.getElementById('udcam').onchange = function () { if (this.files && this.files[0]) uploadFile(this.files[0]); };
+    document.getElementById('ud-wa').onclick = function () {
+      var noteVal = document.getElementById('udn').value.trim();
+      var msg = '*H.K. Hind Public School*\n📚 *' + HK.clsLabel(diaryCls) + ' Diary* (' + HK.fmtDate(today) + ')\n\n' + (noteVal || 'Today\'s class diary update.');
+      window.open(HK.whatsappUrl('', msg), '_blank', 'noopener');
     };
   }
 
@@ -362,10 +412,10 @@
     document.getElementById('usf').onsubmit = function (e) {
       e.preventDefault();
       HK.parseChaptersText(document.getElementById('ust').value).forEach(function (nm) { subj.chapters.push({ id: HK.uid('ch'), name: nm, done: false, status: 'pending' }); });
-      HK_DB.patchSlices({ syl: db.syl }).then(function () { HK.toast('Chapters saved!', 'ok'); render(); });
+      cacheNow(); HK_DB.patchSlices({ syl: db.syl }).then(function () { HK.toast('Chapters saved!', 'ok'); render(); });
     };
     p.querySelectorAll('[data-uc]').forEach(function (s) {
-      s.onchange = function () { var ch = subj.chapters.find(function (x) { return x.id === s.getAttribute('data-uc'); }); if (ch) { ch.status = s.value; ch.done = s.value === 'done'; } HK_DB.patchSlices({ syl: db.syl }); };
+      s.onchange = function () { var ch = subj.chapters.find(function (x) { return x.id === s.getAttribute('data-uc'); }); if (ch) { ch.status = s.value; ch.done = s.value === 'done'; } cacheNow(); HK_DB.patchSlices({ syl: db.syl }); };
     });
   }
 
@@ -390,7 +440,7 @@
     document.getElementById('lvf').onsubmit = function (e) {
       e.preventDefault();
       db.leaves.unshift({ id: HK.uid('lv'), teacherId: session.id, roleKey: session.role, from: document.getElementById('lf').value, to: document.getElementById('lt').value, reason: document.getElementById('lr').value.trim(), approved: false, appliedAt: new Date().toISOString() });
-      HK_DB.patchSlices({ leaves: db.leaves }).then(function () { HK.toast('Leave sent to Principal!', 'ok'); render(); });
+      cacheNow(); HK_DB.patchSlices({ leaves: db.leaves }).then(function () { HK.toast('Leave sent to Principal!', 'ok'); render(); });
     };
   }
 
@@ -407,11 +457,14 @@
   HK_DB.subscribeDB(
     function (liveDb) {
       db = liveDb;
-      HK.renderHeader('hk-header', { settings: db.settings });
+      HK.updateHeaderBrand(db.settings);
       HK.updateClockUI(db.settings);
-      render();
+      var activeTag = document.activeElement ? document.activeElement.tagName : '';
+      if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
+        render();
+      }
       maybeShowFirstLoginPopup();
     },
-    function (status) { HK.setSyncBadge(status); }
+    function () {}
   );
 })();

@@ -191,13 +191,34 @@
     return merged;
   }
 
+  var CACHE_KEY = 'hk_school_cache_v2';
+  var lastPayloadSig = '';
+
+  function getCachedDB() {
+    try {
+      var raw = localStorage.getItem(CACHE_KEY);
+      if (!raw) return null;
+      return normalizeDB(JSON.parse(raw));
+    } catch (e) { return null; }
+  }
+
+  function setCachedDB(rawObj) {
+    try {
+      var sig = JSON.stringify(rawObj || {});
+      lastPayloadSig = sig;
+      localStorage.setItem(CACHE_KEY, sig);
+    } catch (e) {}
+  }
+
   function fetchDB() {
     return fetch(SCHOOL_PATH + '.json', { cache: 'no-store' })
       .then(function (res) {
         if (res.status === 401 || res.status === 403) return { db: null, status: 'permission_denied' };
         if (!res.ok) return { db: null, status: 'error' };
         return res.json().then(function (data) {
-          return { db: data ? normalizeDB(data) : createEmptyDB(), status: 'live' };
+          var normalized = data ? normalizeDB(data) : createEmptyDB();
+          setCachedDB(data || {});
+          return { db: normalized, status: 'live' };
         });
       })
       .catch(function () {
@@ -319,6 +340,10 @@
             setAtPath(currentRaw, parts, msg.data);
           }
           onStatus('live');
+          var sig = JSON.stringify(currentRaw);
+          if (sig === lastPayloadSig) return;
+          lastPayloadSig = sig;
+          try { localStorage.setItem(CACHE_KEY, sig); } catch (e) {}
           onData(normalizeDB(currentRaw));
         } catch (e) {}
       });
@@ -333,6 +358,10 @@
             setAtPath(currentRaw, base.concat([k]), msg.data[k]);
           });
           onStatus('live');
+          var sig = JSON.stringify(currentRaw);
+          if (sig === lastPayloadSig) return;
+          lastPayloadSig = sig;
+          try { localStorage.setItem(CACHE_KEY, sig); } catch (e) {}
           onData(normalizeDB(currentRaw));
         } catch (e) {}
       });
@@ -442,6 +471,7 @@
     ROLE_COLORS: ROLE_COLORS,
     createEmptyDB: createEmptyDB,
     normalizeDB: normalizeDB,
+    getCachedDB: getCachedDB,
     fetchDB: fetchDB,
     pushFullDB: pushFullDB,
     patchSlices: patchSlices,
