@@ -4,20 +4,81 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>H.K. Hind Public School</title>
-    <meta name="description" content="School portal for H.K. Hind Public School, Vidhipur, Bisawar, Sadabad, Hathras — attendance, diary, syllabus, exams, fees, and campus updates." />
+    <meta name="description" content="H.K. Hind Public School, Vidhipur, Bisawar, Sadabad, Hathras — interactive school portal with live attendance, diary, syllabus, exams, and campus updates." />
     <meta property="og:title" content="H.K. Hind Public School" />
-    <meta property="og:description" content="School portal for H.K. Hind Public School with live campus timing, attendance, diary, syllabus, exams, and staff dashboards." />
+    <meta property="og:description" content="Interactive school portal with animated embossed crest, live campus status, Admin & User portals connected to Firebase." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#072754" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <script type="module" crossorigin src="./assets/index-BPip78IT.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-RIgSa828.css">
+    <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="splash-stage" class="page-turn-stage" role="button" tabindex="0" aria-label="Tap anywhere to skip intro and open Home page">
+      <div class="page-turn-bg"></div>
+
+      <div id="splash-sheet" class="page-turn-sheet">
+        <div class="spine-shadow"></div>
+
+        <!-- Converging school objects -->
+        <div class="converge-layer" aria-hidden="true">
+          <svg viewBox="0 0 64 64" class="converge-item" style="--tx:-180px;--ty:-140px;--rot:-32deg;animation-delay:0.05s">
+            <path d="M12 48l6-2 28-28-4-4-28 28-2 6z" fill="#F59E0B" stroke="#072754" stroke-width="2.5" stroke-linejoin="round" />
+            <path d="M42 14l4-4 6 6-4 4z" fill="#FDE047" stroke="#072754" stroke-width="2.5" />
+            <path d="M12 48l4-1-3-3-1 4z" fill="#072754" />
+          </svg>
+          <svg viewBox="0 0 64 64" class="converge-item" style="--tx:185px;--ty:-130px;--rot:22deg;animation-delay:0.18s">
+            <path d="M8 20c10-4 18-2 24 4 6-6 14-8 24-4v26c-10-4-18-2-24 4-6-6-14-8-24-4V20z" fill="#FFFFFF" stroke="#072754" stroke-width="2.6" stroke-linejoin="round" />
+            <line x1="32" y1="24" x2="32" y2="50" stroke="#F59E0B" stroke-width="3" />
+          </svg>
+          <svg viewBox="0 0 64 64" class="converge-item" style="--tx:-210px;--ty:20px;--rot:-16deg;animation-delay:0.28s">
+            <polygon points="32,14 6,26 32,38 58,26" fill="#072754" stroke="#FBBF24" stroke-width="2" />
+            <path d="M18 32v10c4 5 24 5 28 0V32" fill="#1D4ED8" stroke="#072754" stroke-width="2" />
+            <line x1="54" y1="27" x2="54" y2="43" stroke="#F59E0B" stroke-width="3" stroke-linecap="round" />
+          </svg>
+          <svg viewBox="0 0 64 64" class="converge-item" style="--tx:195px;--ty:115px;--rot:36deg;animation-delay:0.12s">
+            <rect x="8" y="22" width="48" height="20" rx="4" fill="#FDE68A" stroke="#072754" stroke-width="2.5" />
+            <line x1="16" y1="22" x2="16" y2="31" stroke="#072754" stroke-width="2" />
+            <line x1="24" y1="22" x2="24" y2="31" stroke="#072754" stroke-width="2" />
+            <line x1="32" y1="22" x2="32" y2="31" stroke="#072754" stroke-width="2" />
+            <line x1="40" y1="22" x2="40" y2="31" stroke="#072754" stroke-width="2" />
+            <line x1="48" y1="22" x2="48" y2="31" stroke="#072754" stroke-width="2" />
+          </svg>
+          <svg viewBox="0 0 64 64" class="converge-item" style="--tx:-165px;--ty:135px;--rot:-28deg;animation-delay:0.22s">
+            <polygon points="32,8 39,23 56,25 43,36 47,53 32,44 17,53 21,36 8,25 25,23" fill="#FBBF24" stroke="#072754" stroke-width="2.2" stroke-linejoin="round" />
+          </svg>
+          <svg viewBox="0 0 64 64" class="converge-item" style="--tx:0px;--ty:-195px;--rot:14deg;animation-delay:0.35s">
+            <path d="M32 10c-9 0-16 7-16 17v11l-5 6h42l-5-6V27c0-10-7-17-16-17z" fill="#F59E0B" stroke="#072754" stroke-width="2.5" />
+            <circle cx="32" cy="48" r="5" fill="#072754" />
+          </svg>
+        </div>
+
+        <!-- Center Glassmorphic Crest Card -->
+        <div class="splash-card glass-strong">
+          <span class="splash-corner tl"></span>
+          <span class="splash-corner tr"></span>
+          <span class="splash-corner bl"></span>
+          <span class="splash-corner br"></span>
+          <div id="splash-logo-slot"></div>
+          <div id="splash-edition" class="splash-badge">
+            <span>Vidhipur · Bisawar · Hathras</span>
+          </div>
+        </div>
+
+        <!-- Progress & Tap-to-skip Cue -->
+        <div class="splash-skip">
+          <div class="splash-progress-track">
+            <div id="splash-progress" class="splash-progress-fill"></div>
+          </div>
+          <span>Tap anywhere to turn the page →</span>
+        </div>
+      </div>
+    </div>
+
+    <script src="./firebase.js"></script>
+    <script src="./common.js"></script>
+    <script src="./pages/index.js"></script>
   </body>
 </html>
-

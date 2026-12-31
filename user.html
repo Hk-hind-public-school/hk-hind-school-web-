@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>User Portal — H.K. Hind Public School</title>
+    <meta name="description" content="Teachers, Drivers and Staff portal for H.K. Hind Public School connected live to Firebase." />
+    <meta name="theme-color" content="#072754" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header id="hk-header" class="school-header"></header>
+
+      <main class="container" style="flex:1;padding:18px 16px 40px;">
+        <div id="user-root" class="animate-fade-up"></div>
+      </main>
+
+      <div id="user-modal-root"></div>
+      <div id="preview-bar" class="preview-strip no-print"></div>
+      <footer class="site-footer">H.K. Hind Public School · Staff &amp; User Portal · Synced to Firebase RTDB</footer>
+    </div>
+
+    <script src="./firebase.js"></script>
+    <script src="./common.js"></script>
+    <script src="./pages/user.js"></script>
+  </body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Admin Login — H.K. Hind Public School</title>
+    <meta name="description" content="Principal / Admin blackboard login for H.K. Hind Public School." />
+    <meta name="theme-color" content="#072754" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header id="hk-header" class="school-header"></header>
+
+      <main class="container-narrow" style="flex:1;padding:24px 16px 48px;">
+        <div class="flex-row" style="justify-content:space-between;margin-bottom:18px;">
+          <a href="./home.html" class="btn btn-ghost btn-sm">← Back to Campus Doors</a>
+          <button type="button" id="chalk-sound-btn" class="btn btn-ghost btn-sm">🔊 Chalk Sound On</button>
+        </div>
+
+        <div class="chalkboard-frame animate-fade-up" style="position:relative;max-width:540px;margin:0 auto;">
+          <div id="login-crest-pin" style="position:absolute;top:-22px;left:50%;transform:translateX(-50%);width:48px;height:48px;border-radius:9999px;background:#fff;border:2px solid #fbbf24;box-shadow:0 8px 22px rgba(4,25,56,0.35);padding:4px;z-index:5;display:flex;align-items:center;justify-content:center;"></div>
+
+          <div class="chalkboard-surface" style="padding-top:42px;padding-bottom:30px;">
+            <div style="text-align:center;margin-bottom:22px;">
+              <div id="login-kicker" style="font-size:11px;font-weight:800;letter-spacing:0.22em;text-transform:uppercase;color:#fde68a;margin-bottom:6px;">🛡️ Principal Office</div>
+              <h1 id="login-heading" class="font-display" style="margin:0;font-size:28px;font-weight:700;">Admin Sign In</h1>
+              <p id="login-sub" style="margin:6px 0 0;font-size:12px;color:rgba(209,250,229,0.78);">Write your credentials on the board to enter.</p>
+            </div>
+
+            <form id="admin-login-form" class="space-y-4">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#fde68a;">
+                  <label for="admin-user">Username</label>
+                  <span id="chalk-ind-user" class="hidden" style="font-size:11px;color:#fff;text-transform:none;letter-spacing:0;">
+                    <span class="animate-chalk-write" style="display:inline-block;width:18px;height:6px;border-radius:99px;background:#fff;margin-right:4px;"></span>writing…
+                  </span>
+                </div>
+                <input id="admin-user" type="text" class="chalk-input" autocomplete="username" placeholder="Enter username" required />
+              </div>
+
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#fde68a;">
+                  <label for="admin-pass">Password</label>
+                  <span id="chalk-ind-pass" class="hidden" style="font-size:11px;color:#fde68a;text-transform:none;letter-spacing:0;">
+                    <span class="animate-chalk-write" style="display:inline-block;width:18px;height:6px;border-radius:99px;background:#fef3c7;margin-right:4px;"></span>writing…
+                  </span>
+                </div>
+                <div style="position:relative;">
+                  <input id="admin-pass" type="password" class="chalk-input" autocomplete="current-password" placeholder="Enter password" style="padding-right:58px;" required />
+                  <button type="button" id="toggle-pw-btn" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:#fde68a;font-size:12px;font-weight:700;cursor:pointer;">Show</button>
+                </div>
+              </div>
+
+              <div id="confirm-wrap" class="hidden">
+                <label for="admin-confirm" style="display:block;margin-bottom:6px;font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#fde68a;">Confirm Password</label>
+                <input id="admin-confirm" type="password" class="chalk-input" autocomplete="new-password" placeholder="Re-enter password" />
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:rgba(236,253,245,0.88);">
+                <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;">
+                  <input id="admin-remember" type="checkbox" checked style="width:16px;height:16px;accent-color:#fbbf24;" />
+                  Remember on this device
+                </label>
+                <span style="font-style:italic;color:#fde68a;">Firebase Live</span>
+              </div>
+
+              <div id="login-error" class="hidden" style="border-radius:12px;border:1px solid rgba(253,164,175,0.6);background:rgba(225,29,72,0.22);padding:9px 12px;font-size:12px;font-weight:700;color:#ffe4e6;"></div>
+
+              <button id="login-submit-btn" type="submit" class="btn btn-gold" style="width:100%;padding:13px;font-size:14px;text-transform:uppercase;letter-spacing:0.08em;">
+                Enter Principal Office →
+              </button>
+            </form>
+          </div>
+
+          <div class="chalk-tray">
+            <div class="chalk-sticks">
+              <span id="tray-chalk" class="chalk-stick" style="width:38px;height:7px;background:#fff;"></span>
+              <span class="chalk-stick" style="width:26px;height:7px;background:#fde68a;"></span>
+              <span class="chalk-stick" style="width:22px;height:7px;background:#bae6fd;"></span>
+            </div>
+            <div class="chalk-duster">
+              <span style="width:52px;height:11px;background:#a16207;display:block;"></span>
+              <span style="width:10px;height:11px;background:#fef3c7;display:block;"></span>
+            </div>
+          </div>
+        </div>
+        <div style="max-width:440px;height:12px;margin:14px auto 0;border-radius:0 0 12px 12px;background:linear-gradient(90deg,#5c3618,#8b5a2b,#5c3618);opacity:0.65;"></div>
+      </main>
+
+      <footer class="site-footer">H.K. Hind Public School · Principal Portal</footer>
+    </div>
+
+    <script src="./firebase.js"></script>
+    <script src="./common.js"></script>
+    <script src="./pages/admin-login.js"></script>
+  </body>
+</html>

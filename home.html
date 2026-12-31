@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Home — H.K. Hind Public School</title>
+    <meta name="description" content="H.K. Hind Public School campus home portal — live school status, Admin & User classroom doors, and thought of the day blackboard." />
+    <meta name="theme-color" content="#072754" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header id="hk-header" class="school-header"></header>
+
+      <main class="home-main">
+        <!-- Animated School Building Status Card -->
+        <section class="hero-card glass-strong animate-fade-up">
+          <div class="hero-top">
+            <div>
+              <div class="hero-kicker">Campus Status</div>
+              <h1 id="campus-heading" class="hero-title">School Open &amp; In Session</h1>
+            </div>
+            <div class="hero-meta">
+              <div id="campus-hours">08:00 – 15:00</div>
+              <div id="campus-sub">Classes running</div>
+            </div>
+          </div>
+          <div id="building-svg-wrap"></div>
+        </section>
+
+        <!-- Two 3D Magnetic Classroom Doors -->
+        <section class="doors-grid" aria-label="Portal Doors">
+          <a id="door-admin" href="./admin-login.html" class="door-card glass-strong">
+            <div class="door-perspective">
+              <div class="door-frame">
+                <div class="door-interior">
+                  <span class="door-interior-label">Enter →</span>
+                  <div class="door-leaf admin-door">
+                    <div class="door-plaque">Admin</div>
+                    <div class="door-window">🛡️</div>
+                    <div class="door-panel-line"></div>
+                    <span class="door-knob"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <h2 class="door-title">Admin / Principal</h2>
+            <p class="door-desc">Manage staff, attendance, diary photos, fees, exams &amp; school settings.</p>
+          </a>
+
+          <a id="door-user" href="./user.html" class="door-card glass-strong">
+            <div class="door-perspective">
+              <div class="door-frame">
+                <div class="door-interior">
+                  <span class="door-interior-label">Enter →</span>
+                  <div class="door-leaf user-door">
+                    <div class="door-plaque">User</div>
+                    <div class="door-window">🎓</div>
+                    <div class="door-panel-line"></div>
+                    <span class="door-knob"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <h2 class="door-title">User / Staff</h2>
+            <p class="door-desc">Teachers, Drivers &amp; Staff doors for self-attendance, class diary &amp; syllabus.</p>
+          </a>
+        </section>
+
+        <!-- Wooden Blackboard with Rotating Thoughts & Walking Kid Easter Egg -->
+        <section class="container-narrow" style="padding:0;">
+          <button type="button" id="home-blackboard" class="blackboard-btn" title="Tap the blackboard for a surprise!">
+            <div class="chalkboard-frame">
+              <div id="blackboard-surface" class="chalkboard-surface" style="min-height:172px;display:flex;flex-direction:column;justify-content:center;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+                  <span id="bb-kicker" style="font-size:11px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;color:#fde68a;">● Thought of the Day</span>
+                  <span id="bb-hint" style="font-size:11px;color:rgba(209,250,229,0.75);">Tap board for cheer!</span>
+                </div>
+                <div id="bb-content"></div>
+                <div id="bb-dots" class="dots-row"></div>
+                <div id="kid-layer"></div>
+              </div>
+              <div class="chalk-tray">
+                <div class="chalk-sticks">
+                  <span class="chalk-stick" style="width:34px;background:#fff;"></span>
+                  <span class="chalk-stick" style="width:24px;background:#fde68a;"></span>
+                  <span class="chalk-stick" style="width:20px;background:#bae6fd;"></span>
+                </div>
+                <div class="chalk-duster">
+                  <span style="width:44px;height:10px;background:#a16207;display:block;"></span>
+                  <span style="width:9px;height:10px;background:#fef3c7;display:block;"></span>
+                </div>
+              </div>
+            </div>
+          </button>
+        </section>
+
+        <div style="text-align:center;">
+          <a href="./index.html" class="btn btn-ghost btn-sm">↺ Replay Logo Intro</a>
+        </div>
+      </main>
+
+      <div id="preview-bar" class="preview-strip no-print"></div>
+      <footer class="site-footer">
+        H.K. Hind Public School · Vidhipur, Bisawar, Sadabad, Hathras, Uttar Pradesh
+      </footer>
+    </div>
+
+    <script src="./firebase.js"></script>
+    <script src="./common.js"></script>
+    <script src="./pages/home.js"></script>
+  </body>
+</html>
