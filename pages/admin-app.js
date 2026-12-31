@@ -414,7 +414,8 @@
         var pCnt = sts.filter(function (s) { return day.students[s.id] === 'P'; }).length;
         var hCnt = sts.filter(function (s) { return day.students[s.id] === 'H'; }).length;
         var aCnt = sts.filter(function (s) { return day.students[s.id] === 'A'; }).length;
-        var uCnt = Math.max(0, sts.length - pCnt - hCnt - aCnt);
+        var lCnt = sts.filter(function (s) { return day.students[s.id] === 'L'; }).length;
+        var uCnt = Math.max(0, sts.length - pCnt - hCnt - aCnt - lCnt);
 
         bodyHtml =
           '<section class="chalkboard-frame animate-fade-up">' +
@@ -434,7 +435,7 @@
                 '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#6ee7b7;">' + pCnt + '</div><div class="chalk-stat-lbl">Present</div></div>' +
                 '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#fcd34d;">' + hCnt + '</div><div class="chalk-stat-lbl">Half Day</div></div>' +
                 '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#fda4af;">' + aCnt + '</div><div class="chalk-stat-lbl">Absent</div></div>' +
-                '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#e2e8f0;">' + uCnt + '</div><div class="chalk-stat-lbl">Pending</div></div>' +
+                '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#c7d2fe;">' + (lCnt ? lCnt + ' L' : uCnt) + '</div><div class="chalk-stat-lbl">' + (lCnt ? 'Leave' : 'Pending') + '</div></div>' +
               '</div>' +
             '</div>' +
           '</section>' +
@@ -443,7 +444,7 @@
               (sts.length ? sts.map(function (item) {
                 var cur = day.students[item.id] || '';
                 return '<tr><td><strong>' + HK.esc(item.name) + '</strong></td><td>' + HK.esc(item.guardian || '—') + '</td>' +
-                  '<td><div class="att-group">' + ['P', 'H', 'A'].map(function (code) {
+                  '<td><div class="att-group">' + ['P', 'H', 'A', 'L'].map(function (code) {
                     return '<button type="button" class="att-btn' + (cur === code ? ' active-' + code : '') + '" data-ai="' + HK.esc(item.id) + '" data-av="' + code + '">' + code + '</button>';
                   }).join('') + '</div></td></tr>';
               }).join('') : '<tr><td colspan="3" style="text-align:center;padding:24px;">No students added in ' + HK.clsLabel(state.attCls) + ' yet. <a href="./students.html" style="color:#1d4ed8;font-weight:700;">Add Students →</a></td></tr>') +
@@ -1353,8 +1354,23 @@
         var lv = db.leaves.find(function (x) { return x.id === b.getAttribute('data-la'); });
         if (!lv) return;
         lv.approved = !lv.approved;
+        lv.approvedAt = lv.approved ? Date.now() : null;
         applyLeaveToAttendance(lv, lv.approved);
-        save({ leaves: db.leaves, att: db.att }, lv.approved ? 'Leave approved — attendance marked Leave!' : 'Leave approval undone').then(renderPage);
+        // Manage targeted personal leave-approved notice visible ONLY to this staff member
+        db.notices = (db.notices || []).filter(function (n) { return n.leaveId !== lv.id; });
+        if (lv.approved) {
+          db.notices.unshift({
+            id: HK.uid('nt_lv'),
+            leaveId: lv.id,
+            targetUserId: lv.teacherId,
+            title: 'Your leave has been approved',
+            body: 'Leave approved from ' + HK.fmtDate(lv.from) + ' to ' + HK.fmtDate(lv.to) + (lv.reason ? ' (' + lv.reason + ')' : '') + '. Attendance is marked Leave for these dates.',
+            date: HK.todayISO(),
+            createdAt: Date.now(),
+            kind: 'leave',
+          });
+        }
+        save({ leaves: db.leaves, att: db.att, notices: db.notices }, lv.approved ? 'Leave approved — notified staff & marked Leave!' : 'Leave approval undone').then(renderPage);
       };
     });
     el.querySelectorAll('[data-ld]').forEach(function (b) {
@@ -1363,7 +1379,8 @@
         var lv = db.leaves.find(function (x) { return x.id === id; });
         if (lv && lv.approved) applyLeaveToAttendance(lv, false);
         db.leaves = db.leaves.filter(function (x) { return x.id !== id; });
-        save({ leaves: db.leaves, att: db.att }, 'Leave deleted').then(renderPage);
+        db.notices = (db.notices || []).filter(function (n) { return n.leaveId !== id; });
+        save({ leaves: db.leaves, att: db.att, notices: db.notices }, 'Leave deleted').then(renderPage);
       };
     });
   }
@@ -1372,20 +1389,22 @@
      13. NOTICES (notices.html)
      ========================================================= */
   function renderNotices(el) {
+    var publicNotices = (db.notices || []).filter(function (n) { return !n.targetUserId; });
     el.innerHTML =
-      heroBanner('Announcements', 'School Notices (' + db.notices.length + ')', 'Share updates with teachers, drivers and all staff.') +
+      heroBanner('Announcements', 'School Notices (' + publicNotices.length + ')', 'Broadcast updates to teachers, drivers and all staff.') +
       '<section class="panel glass-strong space-y-4">' +
         '<form id="nt-form" class="space-y-3">' +
           '<div class="form-grid">' +
             '<div class="field"><label>Title</label><input id="nt-t" class="input" required placeholder="Notice heading"/></div>' +
             '<div class="field"><label>Category</label><select id="nt-k" class="select"><option value="general">General</option><option value="holiday">Holiday</option><option value="exam">Exam</option><option value="event">Event</option></select></div>' +
+            '<div class="field"><label>Show on Home Until (Optional)</label><input id="nt-exp" type="date" class="input"/></div>' +
           '</div>' +
           '<div class="field"><label>Message</label><textarea id="nt-b" class="textarea" required placeholder="Write announcement..."></textarea></div>' +
           '<button type="submit" class="btn btn-primary">+ Publish Notice</button>' +
         '</form>' +
-        '<div class="space-y-3">' + (db.notices.length ? db.notices.map(function (n) {
+        '<div class="space-y-3">' + (publicNotices.length ? publicNotices.map(function (n) {
           return '<div class="person-card" style="flex-direction:row;justify-content:space-between;align-items:flex-start;gap:12px;">' +
-            '<div style="min-width:0;flex:1;"><span class="chip chip-blue">' + HK.esc(n.kind || 'general') + '</span> <strong style="margin-left:6px;">' + HK.esc(n.title) + '</strong><p style="margin:6px 0 4px;font-size:13.5px;line-height:1.45;" class="break-words">' + HK.esc(n.body) + '</p><small style="opacity:0.65;">' + HK.fmtDate(n.date) + '</small></div>' +
+            '<div style="min-width:0;flex:1;"><span class="chip chip-blue">' + HK.esc(n.kind || 'general') + '</span> <strong style="margin-left:6px;">' + HK.esc(n.title) + '</strong><p style="margin:6px 0 4px;font-size:13.5px;line-height:1.45;" class="break-words">' + HK.esc(n.body) + '</p><small style="opacity:0.65;">Posted ' + HK.fmtDate(n.date) + (n.expiresDate ? ' · Until ' + HK.fmtDate(n.expiresDate) : ' · Shows 5 days on Home') + '</small></div>' +
             '<button type="button" class="btn btn-danger btn-sm" data-dn="' + HK.esc(n.id) + '">Delete</button>' +
           '</div>';
         }).join('') : '<div class="empty-state">No notices posted yet.</div>') + '</div>' +
@@ -1393,7 +1412,17 @@
 
     document.getElementById('nt-form').onsubmit = function (e) {
       e.preventDefault();
-      db.notices.unshift({ id: HK.uid('nt'), title: document.getElementById('nt-t').value.trim(), body: document.getElementById('nt-b').value.trim(), date: HK.todayISO(), pinned: false, kind: document.getElementById('nt-k').value });
+      var exp = document.getElementById('nt-exp').value;
+      db.notices.unshift({
+        id: HK.uid('nt'),
+        title: document.getElementById('nt-t').value.trim(),
+        body: document.getElementById('nt-b').value.trim(),
+        date: HK.todayISO(),
+        expiresDate: exp || '',
+        createdAt: Date.now(),
+        pinned: false,
+        kind: document.getElementById('nt-k').value,
+      });
       save({ notices: db.notices }, 'Notice published!').then(renderPage);
     };
     el.querySelectorAll('[data-dn]').forEach(function (b) {
