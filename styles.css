@@ -176,6 +176,23 @@ body[data-phase="night"] .glass-strong {
 }
 
 .header-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.back-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 38px; padding: 0 11px 0 8px; border-radius: 12px;
+  border: 1px solid rgba(7,39,84,0.16);
+  background: linear-gradient(135deg, rgba(255,255,255,0.92), rgba(241,245,249,0.85));
+  color: var(--navy); font-size: 12.5px; font-weight: 800;
+  cursor: pointer; flex-shrink: 0;
+  box-shadow: 0 4px 12px -6px rgba(7,39,84,0.22);
+  transition: transform 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+.back-btn:hover { transform: translateX(-2px); border-color: rgba(245,158,11,0.55); background: #fffbeb; }
+.back-btn:active { transform: translateX(-1px) scale(0.97); }
+body[data-phase="night"] .back-btn {
+  background: rgba(255,255,255,0.14); color: #f8fafc; border-color: rgba(255,255,255,0.24);
+}
+body[data-phase="night"] .back-btn:hover { background: rgba(251,191,36,0.22); border-color: rgba(251,191,36,0.5); }
+
 .menu-btn {
   width: 40px; height: 40px; border-radius: 12px; border: 1px solid rgba(7,39,84,0.16);
   background: rgba(255,255,255,0.85); color: var(--navy); font-size: 19px; font-weight: 800;
@@ -900,8 +917,12 @@ body[data-phase="night"] .cal-fest-row { background: rgba(255,255,255,0.08); }
   .clock-time { font-size: 11px; }
   .clock-meta { min-width: 72px; }
   .clock-btn { padding: 5px 8px; gap: 5px; }
-  .brand-badge { width: 38px; height: 38px; }
-  .header-bar { padding: 6px 8px; border-radius: 16px; }
+  .header-left { gap: 5px; }
+  .back-btn { width: 34px; height: 34px; padding: 0; border-radius: 10px; }
+  .back-btn-lbl { display: none; }
+  .menu-btn { width: 34px; height: 34px; font-size: 17px; border-radius: 10px; }
+  .brand-badge { width: 36px; height: 36px; }
+  .header-bar { padding: 6px 8px; border-radius: 16px; gap: 6px; }
   .hero-banner { padding: 16px; border-radius: 22px; }
   .panel { padding: 14px; border-radius: 20px; }
   .chalkboard-surface { padding: 18px 16px; }

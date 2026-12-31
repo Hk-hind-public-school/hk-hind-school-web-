@@ -379,10 +379,15 @@
     var mapsUrl = (opts.settings && opts.settings.mapsUrl) || (global.HK_DB && global.HK_DB.SCHOOL_MAPS_URL) || '#';
     var name = (opts.settings && opts.settings.schoolName) || 'H.K. Hind Public School';
     var menuBtn = opts.showMenu ? '<button type="button" id="hk-menu-btn" class="menu-btn" aria-label="Open menu">☰</button>' : '';
+    var backBtn = '<button type="button" id="hk-back-btn" class="back-btn" aria-label="Go back" title="Go back to previous page">' +
+      '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>' +
+      '<span class="back-btn-lbl">Back</span>' +
+    '</button>';
 
     el.innerHTML =
       '<div class="header-bar glass-strong">' +
         '<div class="header-left">' +
+          backBtn +
           menuBtn +
           '<a class="brand-link" id="hk-brand-link" href="' + esc(mapsUrl) + '" target="_blank" rel="noopener noreferrer" title="Open location in Google Maps">' +
             '<span class="brand-badge">' + logoSVG({ compact: true }) + '</span>' +
@@ -399,6 +404,23 @@
           '</button>' +
         '</div>' +
       '</div>';
+
+    var bBtn = document.getElementById('hk-back-btn');
+    if (bBtn) bBtn.onclick = function () {
+      var refSameOrigin = false;
+      try { refSameOrigin = !!document.referrer && new URL(document.referrer).origin === window.location.origin; } catch (e) {}
+      if (window.history.length > 1 && refSameOrigin) {
+        window.history.back();
+        return;
+      }
+      var pageAttr = document.body.getAttribute('data-page') || '';
+      var path = window.location.pathname || '';
+      var adminSubpages = ['main', 'attendance', 'diary', 'students', 'teachers', 'staff', 'fees', 'exams', 'syllabus', 'calendar', 'leaves', 'notices', 'settings'];
+      if (adminSubpages.indexOf(pageAttr) !== -1) window.location.href = './admin.html';
+      else if (pageAttr === 'admin' || path.indexOf('admin-login') !== -1 || path.indexOf('user.html') !== -1) window.location.href = './home.html';
+      else if (path.indexOf('home.html') !== -1) window.location.href = './index.html';
+      else window.location.href = './home.html';
+    };
 
     var cBtn = document.getElementById('hk-clock-btn');
     if (cBtn) cBtn.onclick = function () {
