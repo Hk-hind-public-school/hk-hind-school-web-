@@ -27,7 +27,7 @@ jobs:
       - name: Prepare static HTML/CSS/JS site
         run: |
           mkdir -p _site/pages
-          cp index.html home.html admin-login.html admin.html user.html styles.css firebase.js common.js _site/
+          cp *.html styles.css firebase.js common.js _site/
           cp -r pages/* _site/pages/
           touch _site/.nojekyll
 

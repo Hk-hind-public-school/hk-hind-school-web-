@@ -3,48 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Admin Panel — H.K. Hind Public School</title>
-    <meta name="description" content="Principal & Admin dashboard for H.K. Hind Public School connected live to Firebase." />
+    <title>Principal Doors — H.K. Hind Public School</title>
+    <meta name="description" content="Principal Office door hub for H.K. Hind Public School." />
     <meta name="theme-color" content="#072754" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
-  <body>
+  <body data-page="admin">
     <div class="page-shell">
       <header id="hk-header" class="school-header"></header>
 
-      <main class="container" style="flex:1;padding:18px 16px 40px;">
-        <!-- Top Greeting & Status Banner -->
-        <section class="panel glass-strong animate-fade-up" style="margin-bottom:14px;">
-          <div class="flex-row" style="justify-content:space-between;">
-            <div>
-              <div style="font-size:11px;font-weight:800;letter-spacing:0.16em;text-transform:uppercase;color:#d97706;">Principal Dashboard · Live Firebase</div>
-              <h1 id="admin-greeting" class="font-display" style="margin:2px 0 0;font-size:clamp(22px,3.6vw,28px);font-weight:700;">Good Morning, Principal</h1>
-              <div id="admin-status-line" style="font-size:12px;opacity:0.8;margin-top:3px;">Loading campus status…</div>
-            </div>
-            <div class="flex-row no-print">
-              <a href="./home.html" class="btn btn-ghost btn-sm">🏫 Home</a>
-              <button type="button" id="admin-logout-btn" class="btn btn-danger btn-sm">Logout</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- Section Navigation Tabs -->
-        <nav id="admin-tabs" class="tabs-bar no-print" style="margin-bottom:14px;" aria-label="Admin sections"></nav>
-
-        <!-- Dynamic Active Panel -->
-        <section id="admin-view" class="animate-fade-up"></section>
-      </main>
+      <div class="admin-shell">
+        <aside id="admin-sidebar" class="admin-sidebar glass-strong no-print"></aside>
+        <main id="admin-page-content" class="admin-content"></main>
+      </div>
 
       <div id="admin-modal-root"></div>
-      <div id="preview-bar" class="preview-strip no-print"></div>
-      <footer class="site-footer">H.K. Hind Public School · Admin Panel · Synced to Firebase RTDB</footer>
+      <footer class="site-footer">H.K. Hind Public School · Live Firebase Sync</footer>
     </div>
 
     <script src="./firebase.js"></script>
     <script src="./common.js"></script>
-    <script src="./pages/admin.js"></script>
+    <script src="./pages/admin-app.js"></script>
   </body>
 </html>

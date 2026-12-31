@@ -201,11 +201,10 @@
   document.getElementById('home-blackboard').addEventListener('click', triggerKid);
 
   HK.renderHeader('hk-header', { settings: db.settings });
-  HK.renderPreviewBar('preview-bar', refreshAll);
   refreshAll();
 
   setInterval(function () {
-    HK.updateClockUI(db.settings);
+    refreshAll();
   }, 1000);
 
   setInterval(function () {
