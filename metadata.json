@@ -1,0 +1,6 @@
+{
+  "name": "H.K. Hind Public School",
+  "description": "School portal for H.K. Hind Public School with animated time-of-day campus, attendance, diary sharing, syllabus, fees, exams, and staff dashboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,582 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --navy: #072754;
+  --navy-deep: #041938;
+  --royal: #1d4ed8;
+  --gold: #f39c12;
+  --gold-bright: #fbbf24;
+  --chalk-bg: #173428;
+  --chalk-edge: #5d3a1f;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    color: #0b2244;
+    background-color: #eaf2ff;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100svh;
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================
+   Blue · Golden · White Glassmorphism Surfaces
+   ========================================================= */
+.glass {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 12px 32px -12px rgba(7, 39, 84, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.glass-strong {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 16px 40px -14px rgba(7, 39, 84, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.glass-navy {
+  background: linear-gradient(145deg, rgba(7, 39, 84, 0.88), rgba(14, 58, 122, 0.82));
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  box-shadow:
+    0 16px 40px -14px rgba(4, 25, 56, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.glass-gold {
+  background: linear-gradient(135deg, rgba(254, 243, 199, 0.82), rgba(253, 230, 138, 0.65));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  box-shadow: 0 8px 24px -10px rgba(217, 119, 6, 0.28);
+}
+
+.night-glass {
+  background: rgba(11, 27, 56, 0.62);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(147, 197, 253, 0.25);
+  box-shadow:
+    0 14px 36px -12px rgba(2, 8, 23, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.magnetic-card {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease,
+    border-color 240ms ease;
+  will-change: transform;
+}
+
+.magnetic-card:hover {
+  transform: translateY(-4px) scale(1.012);
+  box-shadow:
+    0 22px 44px -14px rgba(7, 39, 84, 0.24),
+    0 0 0 1px rgba(243, 156, 18, 0.35);
+}
+
+/* =========================================================
+   Wooden Classroom Blackboard Texture
+   ========================================================= */
+.chalkboard-surface {
+  background:
+    radial-gradient(ellipse at 25% 18%, rgba(255, 255, 255, 0.08), transparent 55%),
+    radial-gradient(ellipse at 78% 82%, rgba(255, 255, 255, 0.05), transparent 50%),
+    linear-gradient(155deg, #1b3d2f 0%, #153025 58%, #10241c 100%);
+  box-shadow:
+    inset 0 2px 18px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.chalkboard-frame {
+  background: linear-gradient(135deg, #7c4d25 0%, #5c3618 45%, #8b5a2b 100%);
+  box-shadow:
+    0 24px 54px -18px rgba(4, 25, 56, 0.55),
+    inset 0 1px 0 rgba(255, 224, 178, 0.35),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* =========================================================
+   Splash 3D Book Page-Turn Transition
+   ========================================================= */
+.page-turn-stage {
+  perspective: 1800px;
+}
+
+.page-turn-sheet {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+@keyframes hkPageTurn {
+  0% {
+    transform: rotateY(0deg) scale(1);
+    opacity: 1;
+    filter: brightness(1);
+  }
+  40% {
+    transform: rotateY(-38deg) scale(0.98);
+    opacity: 1;
+    filter: brightness(0.94);
+  }
+  100% {
+    transform: rotateY(-108deg) scale(0.92);
+    opacity: 0;
+    filter: brightness(0.65);
+  }
+}
+
+.animate-page-turn {
+  animation: hkPageTurn 920ms cubic-bezier(0.65, 0.02, 0.25, 1) forwards;
+}
+
+/* =========================================================
+   Embossed SVG Logo Assembly Animations
+   ========================================================= */
+@keyframes hkDrawStroke {
+  0% {
+    stroke-dashoffset: 600;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes hkSlideInLeft {
+  0% {
+    transform: translate(-38px, 12px) scale(0.86);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes hkSlideInRight {
+  0% {
+    transform: translate(38px, 12px) scale(0.86);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes hkFanOpen {
+  0% {
+    transform: scaleX(0.15) translateY(14px);
+    opacity: 0;
+  }
+  100% {
+    transform: scaleX(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes hkPopText {
+  0% {
+    transform: translateY(14px) scale(0.94);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes hkAssetConverge {
+  0% {
+    transform: translate(var(--tx, 0px), var(--ty, 0px)) rotate(var(--rot, 0deg)) scale(1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.92;
+  }
+  65% {
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate(0px, 0px) rotate(0deg) scale(0.32);
+    opacity: 0;
+  }
+}
+
+@keyframes hkShimmer {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.hk-draw-sun {
+  stroke-dasharray: 600;
+  stroke-dashoffset: 600;
+  animation: hkDrawStroke 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+}
+
+.hk-anim-teacher {
+  animation: hkSlideInLeft 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.55s both;
+}
+
+.hk-anim-child {
+  animation: hkSlideInRight 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.8s both;
+}
+
+.hk-anim-book {
+  transform-origin: 200px 214px;
+  animation: hkFanOpen 0.9s cubic-bezier(0.22, 1, 0.36, 1) 1.05s both;
+}
+
+.hk-anim-title {
+  animation: hkPopText 0.75s cubic-bezier(0.22, 1, 0.36, 1) 1.5s both;
+}
+
+.hk-anim-sub {
+  animation: hkPopText 0.7s cubic-bezier(0.22, 1, 0.36, 1) 1.85s both;
+}
+
+.hk-anim-motto {
+  animation: hkPopText 0.65s cubic-bezier(0.22, 1, 0.36, 1) 2.15s both;
+}
+
+.hk-anim-arc {
+  stroke-dasharray: 600;
+  stroke-dashoffset: 600;
+  animation: hkDrawStroke 0.85s ease-out 2.35s forwards;
+}
+
+.hk-converge-asset {
+  animation: hkAssetConverge 2.2s cubic-bezier(0.55, 0.05, 0.3, 1) both;
+}
+
+/* =========================================================
+   3D Classroom Door Swing & Walkthrough Entry
+   ========================================================= */
+.door-perspective {
+  perspective: 1100px;
+}
+
+.door-leaf {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 420ms ease;
+}
+
+.group:hover .door-leaf,
+.door-card-open .door-leaf {
+  transform: rotateY(-54deg);
+}
+
+.door-light {
+  opacity: 0.25;
+  transition: opacity 480ms ease;
+}
+
+.group:hover .door-light,
+.door-card-open .door-light {
+  opacity: 1;
+}
+
+@keyframes hkWalkthroughZoom {
+  0% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(2.8);
+    opacity: 1;
+  }
+}
+
+.animate-walkthrough {
+  animation: hkWalkthroughZoom 680ms cubic-bezier(0.55, 0.05, 0.25, 1) forwards;
+}
+
+/* =========================================================
+   School Bell Ring Animation
+   ========================================================= */
+@keyframes hkBellSwing {
+  0%, 100% { transform: rotate(0deg); }
+  12% { transform: rotate(22deg); }
+  26% { transform: rotate(-18deg); }
+  40% { transform: rotate(14deg); }
+  54% { transform: rotate(-10deg); }
+  68% { transform: rotate(6deg); }
+  82% { transform: rotate(-3deg); }
+}
+
+.animate-bell-swing {
+  transform-origin: top center;
+  animation: hkBellSwing 950ms ease-out;
+}
+
+/* =========================================================
+   Clock Digit Flip
+   ========================================================= */
+@keyframes hkDigitFlip {
+  0% {
+    transform: translateY(-38%) rotateX(55deg);
+    opacity: 0.25;
+  }
+  100% {
+    transform: translateY(0) rotateX(0deg);
+    opacity: 1;
+  }
+}
+
+.animate-digit-flip {
+  display: inline-block;
+  animation: hkDigitFlip 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* =========================================================
+   Ambient School Motion (Clouds, Stars, Flag, Float)
+   ========================================================= */
+@keyframes hkCloudDrift {
+  0% { transform: translateX(-18vw); }
+  100% { transform: translateX(118vw); }
+}
+
+@keyframes hkTwinkle {
+  0%, 100% { opacity: 0.28; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.22); }
+}
+
+@keyframes hkFloat {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-10px) rotate(2.4deg); }
+}
+
+@keyframes hkFlagWave {
+  0%, 100% { transform: skewY(0deg) scaleX(1); }
+  50% { transform: skewY(3.5deg) scaleX(0.94); }
+}
+
+@keyframes hkSunRise {
+  0% { transform: translateY(20px) scale(0.94); opacity: 0.72; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes hkFadeUp {
+  0% { opacity: 0; transform: translateY(14px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes hkScaleIn {
+  0% { opacity: 0; transform: scale(0.92); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.animate-cloud-slow { animation: hkCloudDrift 52s linear infinite; }
+.animate-cloud-mid { animation: hkCloudDrift 36s linear infinite; }
+.animate-twinkle { animation: hkTwinkle 3.2s ease-in-out infinite; }
+.animate-float { animation: hkFloat 6.2s ease-in-out infinite; }
+.animate-flag { transform-origin: left center; animation: hkFlagWave 2.4s ease-in-out infinite; }
+.animate-sun-rise { animation: hkSunRise 1.6s ease-out both; }
+.animate-fade-up { animation: hkFadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-scale-in { animation: hkScaleIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* =========================================================
+   Blackboard Walking Kid Easter Egg (Walk In -> Thumbs Up -> Walk Out)
+   ========================================================= */
+@keyframes hkKidWalkTimeline {
+  0% {
+    transform: translateX(-160px);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  30% {
+    transform: translateX(0px);
+    opacity: 1;
+  }
+  70% {
+    transform: translateX(0px);
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-180px);
+    opacity: 0;
+  }
+}
+
+@keyframes hkKidStepLeft {
+  0%, 100% { transform: rotate(16deg); }
+  50% { transform: rotate(-16deg); }
+}
+
+@keyframes hkKidStepRight {
+  0%, 100% { transform: rotate(-16deg); }
+  50% { transform: rotate(16deg); }
+}
+
+@keyframes hkThumbBounce {
+  0%, 28%, 72%, 100% { transform: rotate(0deg); }
+  38%, 50%, 62% { transform: rotate(-22deg) translateY(-4px); }
+  44%, 56% { transform: rotate(-8deg) translateY(-2px); }
+}
+
+@keyframes hkBubblePop {
+  0%, 28% { opacity: 0; transform: scale(0.6) translateY(8px); }
+  36%, 68% { opacity: 1; transform: scale(1) translateY(0); }
+  76%, 100% { opacity: 0; transform: scale(0.8) translateY(-4px); }
+}
+
+.animate-kid-timeline {
+  animation: hkKidWalkTimeline 3.8s cubic-bezier(0.25, 0.85, 0.35, 1) forwards;
+}
+
+.animate-kid-leg-l {
+  transform-origin: 40px 88px;
+  animation: hkKidStepLeft 0.36s ease-in-out 3;
+}
+
+.animate-kid-leg-r {
+  transform-origin: 54px 88px;
+  animation: hkKidStepRight 0.36s ease-in-out 3;
+}
+
+.animate-kid-thumb {
+  transform-origin: 62px 58px;
+  animation: hkThumbBounce 3.8s ease-in-out forwards;
+}
+
+.animate-kid-bubble {
+  animation: hkBubblePop 3.8s ease-in-out forwards;
+}
+
+/* =========================================================
+   Chalk Tip Bounce on Principal Login
+   ========================================================= */
+@keyframes hkChalkWrite {
+  0%, 100% { transform: rotate(-32deg) translate(0, 0); }
+  30% { transform: rotate(-24deg) translate(3px, -5px); }
+  65% { transform: rotate(-38deg) translate(-2px, -2px); }
+}
+
+.animate-chalk-write {
+  animation: hkChalkWrite 0.24s ease-in-out;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(7, 39, 84, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(7, 39, 84, 0.38);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cloud-slow,
+  .animate-cloud-mid,
+  .animate-twinkle,
+  .animate-float,
+  .animate-flag,
+  .animate-sun-rise,
+  .animate-fade-up,
+  .animate-scale-in,
+  .animate-digit-flip,
+  .animate-bell-swing,
+  .hk-draw-sun,
+  .hk-anim-teacher,
+  .hk-anim-child,
+  .hk-anim-book,
+  .hk-anim-title,
+  .hk-anim-sub,
+  .hk-anim-motto,
+  .hk-anim-arc,
+  .hk-converge-asset {
+    animation: none !important;
+    opacity: 1 !important;
+    stroke-dashoffset: 0 !important;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #print-area,
+  #print-area * {
+    visibility: visible !important;
+  }
+  #print-area {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 24px;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}
