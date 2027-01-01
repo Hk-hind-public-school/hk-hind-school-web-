@@ -193,20 +193,44 @@
 
   var CACHE_KEY = 'hk_school_cache_v2';
   var lastPayloadSig = '';
+  var lastLocalWriteAt = 0;
+
+  function stripVolatile(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    var copy = {};
+    var keys = Object.keys(obj).sort();
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (k === 'updated') continue;
+      copy[k] = obj[k];
+    }
+    return copy;
+  }
+
+  function computeSig(rawObj) {
+    try {
+      return JSON.stringify(stripVolatile(rawObj || {}));
+    } catch (e) {
+      return '';
+    }
+  }
 
   function getCachedDB() {
     try {
       var raw = localStorage.getItem(CACHE_KEY);
       if (!raw) return null;
-      return normalizeDB(JSON.parse(raw));
+      var parsed = JSON.parse(raw);
+      if (!lastPayloadSig) lastPayloadSig = computeSig(parsed);
+      return normalizeDB(parsed);
     } catch (e) { return null; }
   }
 
-  function setCachedDB(rawObj) {
+  function setCachedDB(rawObj, isLocal) {
     try {
-      var sig = JSON.stringify(rawObj || {});
-      lastPayloadSig = sig;
-      localStorage.setItem(CACHE_KEY, sig);
+      var json = JSON.stringify(rawObj || {});
+      lastPayloadSig = computeSig(rawObj || {});
+      if (isLocal) lastLocalWriteAt = Date.now();
+      localStorage.setItem(CACHE_KEY, json);
     } catch (e) {}
   }
 
@@ -217,7 +241,7 @@
         if (!res.ok) return { db: null, status: 'error' };
         return res.json().then(function (data) {
           var normalized = data ? normalizeDB(data) : createEmptyDB();
-          setCachedDB(data || {});
+          setCachedDB(data || {}, false);
           return { db: normalized, status: 'live' };
         });
       })
@@ -227,6 +251,7 @@
   }
 
   function pushFullDB(db) {
+    setCachedDB(db, true);
     var payload = Object.assign({}, db, { updated: new Date().toISOString() });
     return fetch(SCHOOL_PATH + '.json', {
       method: 'PUT',
@@ -240,7 +265,9 @@
       .catch(function () { return 'offline'; });
   }
 
-  function patchSlices(slices) {
+  function patchSlices(slices, fullDbOpt) {
+    if (fullDbOpt) setCachedDB(fullDbOpt, true);
+    else lastLocalWriteAt = Date.now();
     var payload = Object.assign({}, slices, { updated: new Date().toISOString() });
     return fetch(SCHOOL_PATH + '.json', {
       method: 'PATCH',
@@ -254,7 +281,24 @@
       .catch(function () { return 'offline'; });
   }
 
+  function putPath(pathParts, value, fullDbOpt) {
+    if (fullDbOpt) setCachedDB(fullDbOpt, true);
+    else lastLocalWriteAt = Date.now();
+    var safePath = (pathParts || []).map(encodeURIComponent).join('/');
+    return fetch(SCHOOL_PATH + '/' + safePath + '.json', {
+      method: value === null ? 'DELETE' : 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: value === null ? undefined : JSON.stringify(value),
+    })
+      .then(function (res) {
+        if (res.status === 401 || res.status === 403) return 'permission_denied';
+        return res.ok ? 'live' : 'error';
+      })
+      .catch(function () { return 'offline'; });
+  }
+
   function uploadDiaryPhoto(photo) {
+    lastLocalWriteAt = Date.now();
     var url =
       SCHOOL_PATH + '/diaryPhotos/' +
       encodeURIComponent(photo.date) + '/' +
@@ -273,6 +317,7 @@
   }
 
   function deleteDiaryPhoto(date, cls, photoId) {
+    lastLocalWriteAt = Date.now();
     var url =
       SCHOOL_PATH + '/diaryPhotos/' +
       encodeURIComponent(date) + '/' +
@@ -314,6 +359,25 @@
     var currentRaw = {};
     var source = null;
     var timer = null;
+    var emitTimer = null;
+
+    function scheduleEmit(isInitial) {
+      if (closed) return;
+      var sig = computeSig(currentRaw);
+      if (sig === lastPayloadSig) return;
+      // Suppress immediate echo of our own optimistic write so UI never blinks
+      if (!isInitial && Date.now() - lastLocalWriteAt < 1600) {
+        lastPayloadSig = sig;
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(currentRaw)); } catch (e) {}
+        return;
+      }
+      lastPayloadSig = sig;
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(currentRaw)); } catch (e) {}
+      if (emitTimer) clearTimeout(emitTimer);
+      emitTimer = setTimeout(function () {
+        if (!closed) onData(normalizeDB(currentRaw));
+      }, 40);
+    }
 
     function connect() {
       if (closed) return;
@@ -333,18 +397,15 @@
         if (closed) return;
         try {
           var msg = JSON.parse(evt.data);
-          if (msg.path === '/') {
+          var isInit = msg.path === '/';
+          if (isInit) {
             currentRaw = msg.data && typeof msg.data === 'object' ? msg.data : {};
           } else {
             var parts = msg.path.split('/').filter(Boolean);
             setAtPath(currentRaw, parts, msg.data);
           }
           onStatus('live');
-          var sig = JSON.stringify(currentRaw);
-          if (sig === lastPayloadSig) return;
-          lastPayloadSig = sig;
-          try { localStorage.setItem(CACHE_KEY, sig); } catch (e) {}
-          onData(normalizeDB(currentRaw));
+          scheduleEmit(isInit);
         } catch (e) {}
       });
 
@@ -358,11 +419,7 @@
             setAtPath(currentRaw, base.concat([k]), msg.data[k]);
           });
           onStatus('live');
-          var sig = JSON.stringify(currentRaw);
-          if (sig === lastPayloadSig) return;
-          lastPayloadSig = sig;
-          try { localStorage.setItem(CACHE_KEY, sig); } catch (e) {}
-          onData(normalizeDB(currentRaw));
+          scheduleEmit(false);
         } catch (e) {}
       });
 
@@ -373,12 +430,7 @@
       source.onerror = function () {
         if (closed) return;
         try { source.close(); } catch (e) {}
-        fetchDB().then(function (r) {
-          if (closed) return;
-          if (r.db) onData(r.db);
-          onStatus(r.status);
-          timer = setTimeout(connect, 5000);
-        });
+        timer = setTimeout(connect, 6000);
       };
     }
 
@@ -386,6 +438,7 @@
     return function () {
       closed = true;
       if (timer) clearTimeout(timer);
+      if (emitTimer) clearTimeout(emitTimer);
       if (source) try { source.close(); } catch (e) {}
     };
   }
@@ -472,9 +525,11 @@
     createEmptyDB: createEmptyDB,
     normalizeDB: normalizeDB,
     getCachedDB: getCachedDB,
+    setCachedDB: setCachedDB,
     fetchDB: fetchDB,
     pushFullDB: pushFullDB,
     patchSlices: patchSlices,
+    putPath: putPath,
     uploadDiaryPhoto: uploadDiaryPhoto,
     deleteDiaryPhoto: deleteDiaryPhoto,
     subscribeDB: subscribeDB,

@@ -23,16 +23,29 @@
     editStudentId: null,
   };
 
+  var viewKey = '';
+  var busyActions = {};
+
   function cacheNow() {
-    try { localStorage.setItem('hk_school_cache_v2', JSON.stringify(db)); } catch (e) {}
+    if (HK_DB.setCachedDB) HK_DB.setCachedDB(db, true);
+    else { try { localStorage.setItem('hk_school_cache_v2', JSON.stringify(db)); } catch (e) {} }
   }
 
-  function save(slices, msg) {
+  function save(slices, msg, btn, loadingTxt) {
     cacheNow();
-    return HK_DB.patchSlices(slices).then(function (status) {
+    if (btn) HK.setBtnLoading(btn, true, loadingTxt || 'Saving…');
+    return HK_DB.patchSlices(slices, db).then(function (status) {
+      if (btn) HK.setBtnLoading(btn, false);
       if (status === 'live') { if (msg) HK.toast(msg, 'ok'); }
       else HK.toast('Could not save right now. Check connection.', 'err');
       return status;
+    });
+  }
+
+  function saveAttCell(pathParts, val) {
+    cacheNow();
+    HK_DB.putPath(pathParts, val, db).then(function (status) {
+      if (status !== 'live') HK.toast('Could not save attendance. Check connection.', 'err');
     });
   }
 
@@ -183,7 +196,10 @@
   }
 
   function heroBanner(kicker, title, sub, btnHtml) {
-    return '<section class="hero-banner glass-navy animate-fade-up">' +
+    var curKey = page + '|' + (state.attCls || '') + '|' + (state.diaryCls || '') + '|' + (state.stCls || '');
+    var anim = curKey !== viewKey ? ' animate-fade-up' : '';
+    viewKey = curKey;
+    return '<section class="hero-banner glass-navy' + anim + '">' +
       '<div style="min-width:0;flex:1 1 240px;">' +
         '<div class="hb-kicker">' + HK.esc(kicker) + '</div>' +
         '<h1 class="hb-title">' + HK.esc(title) + '</h1>' +
@@ -379,8 +395,8 @@
     var topControls =
       heroBanner('Daily Register', 'Attendance', HK.fmtDayLabel(state.attDate) + (HK.isSundayISO(state.attDate) ? ' · Sunday' : ''),
         dateStepperHtml('att-dt', state.attDate)) +
-      '<nav class="tabs-bar">' + catTabs.map(function (t) {
-        return '<button type="button" class="tab-btn' + (state.attCat === t.id ? ' active' : '') + '" data-ac="' + HK.esc(t.id) + '">' + HK.esc(t.label) + '</button>';
+      '<nav class="tab-glide-bar" id="att-cat-tabs">' + catTabs.map(function (t) {
+        return '<button type="button" class="tab-glide-btn' + (state.attCat === t.id ? ' active' : '') + '" data-ac="' + HK.esc(t.id) + '">' + HK.esc(t.label) + '</button>';
       }).join('') + '</nav>';
 
     var bodyHtml = '';
@@ -418,11 +434,11 @@
         var uCnt = Math.max(0, sts.length - pCnt - hCnt - aCnt - lCnt);
 
         bodyHtml =
-          '<section class="chalkboard-frame animate-fade-up">' +
+          '<section class="chalkboard-frame">' +
             '<div class="chalkboard-surface">' +
               '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">' +
                 '<div>' +
-                  '<div style="font-size:11px;font-weight:800;letter-spacing:0.18em;text-transform:uppercase;color:#fde68a;">● Attendance Board</div>' +
+                  '<div style="font-size:11px;font-weight:800;letter-spacing:0.18em;text-transform:uppercase;color:#fde68a;">Attendance Board</div>' +
                   '<h2 class="font-display" style="margin:3px 0 0;font-size:clamp(22px,4vw,30px);color:#fff;">' + HK.clsLabel(state.attCls) + '</h2>' +
                   '<div style="font-size:12px;color:rgba(255,255,255,0.78);">' + HK.fmtDayLabel(state.attDate) + '</div>' +
                 '</div>' +
@@ -432,10 +448,10 @@
                 '</div>' +
               '</div>' +
               '<div class="chalk-class-stats">' +
-                '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#6ee7b7;">' + pCnt + '</div><div class="chalk-stat-lbl">Present</div></div>' +
-                '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#fcd34d;">' + hCnt + '</div><div class="chalk-stat-lbl">Half Day</div></div>' +
-                '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#fda4af;">' + aCnt + '</div><div class="chalk-stat-lbl">Absent</div></div>' +
-                '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#c7d2fe;">' + (lCnt ? lCnt + ' L' : uCnt) + '</div><div class="chalk-stat-lbl">' + (lCnt ? 'Leave' : 'Pending') + '</div></div>' +
+                '<div class="chalk-stat-box"><div id="atk-p" class="chalk-stat-num tabular-nums" style="color:#6ee7b7;">' + pCnt + '</div><div class="chalk-stat-lbl">Present</div></div>' +
+                '<div class="chalk-stat-box"><div id="atk-h" class="chalk-stat-num tabular-nums" style="color:#fcd34d;">' + hCnt + '</div><div class="chalk-stat-lbl">Half Day</div></div>' +
+                '<div class="chalk-stat-box"><div id="atk-a" class="chalk-stat-num tabular-nums" style="color:#fda4af;">' + aCnt + '</div><div class="chalk-stat-lbl">Absent</div></div>' +
+                '<div class="chalk-stat-box"><div id="atk-u" class="chalk-stat-num tabular-nums" style="color:#c7d2fe;">' + (lCnt ? lCnt + ' L' : uCnt) + '</div><div id="atk-ulbl" class="chalk-stat-lbl">' + (lCnt ? 'Leave' : 'Pending') + '</div></div>' +
               '</div>' +
             '</div>' +
           '</section>' +
@@ -469,7 +485,7 @@
         '<section class="panel glass-strong space-y-4">' +
           '<div class="panel-head">' +
             '<div><h2 class="panel-title">' + HK.esc(catTitle) + ' — ' + HK.fmtDate(state.attDate) + '</h2>' +
-            '<div style="font-size:12px;opacity:0.75;margin-top:2px;">' + b.P.length + ' Present · ' + b.H.length + ' Half · ' + b.A.length + ' Absent · ' + b.L.length + ' On Leave</div></div>' +
+            '<div id="att-staff-sum" style="font-size:12px;opacity:0.75;margin-top:2px;" class="tabular-nums">' + b.P.length + ' Present · ' + b.H.length + ' Half · ' + b.A.length + ' Absent · ' + b.L.length + ' On Leave</div></div>' +
             (list.length ? '<button type="button" id="att-all-p" class="btn btn-success btn-sm">Mark All Present</button>' : '') +
           '</div>' +
           '<div class="table-wrap"><table class="data-table"><thead><tr><th>Name</th><th>Check-in</th><th>Status</th></tr></thead><tbody>' +
@@ -491,6 +507,7 @@
     }
 
     el.innerHTML = topControls + bodyHtml;
+    HK.initGlideTabs(document.getElementById('att-cat-tabs'), 'admin-att-cat');
 
     bindDateStepper('att-dt', state.attDate, function (next) { state.attDate = next; renderPage(); });
     el.querySelectorAll('[data-ac]').forEach(function (btn) {
@@ -502,8 +519,42 @@
     var backBtn = document.getElementById('att-back-cls');
     if (backBtn) backBtn.onclick = function () { state.attCls = ''; renderPage(); };
 
+    function refreshAttSummaryInPlace() {
+      if (state.attCat === 'students' && state.attCls) {
+        var stsNow = db.students.filter(function (s) { return s.cls === state.attCls; });
+        var pC = stsNow.filter(function (s) { return day.students[s.id] === 'P'; }).length;
+        var hC = stsNow.filter(function (s) { return day.students[s.id] === 'H'; }).length;
+        var aC = stsNow.filter(function (s) { return day.students[s.id] === 'A'; }).length;
+        var lC = stsNow.filter(function (s) { return day.students[s.id] === 'L'; }).length;
+        var uC = Math.max(0, stsNow.length - pC - hC - aC - lC);
+        var elP = document.getElementById('atk-p'), elH = document.getElementById('atk-h'), elA = document.getElementById('atk-a'), elU = document.getElementById('atk-u'), elUL = document.getElementById('atk-ulbl');
+        if (elP) elP.textContent = pC;
+        if (elH) elH.textContent = hC;
+        if (elA) elA.textContent = aC;
+        if (elU) elU.textContent = lC ? (lC + ' L') : uC;
+        if (elUL) elUL.textContent = lC ? 'Leave' : 'Pending';
+      } else {
+        var sumEl = document.getElementById('att-staff-sum');
+        if (!sumEl) return;
+        var lst = [], mapObj = {};
+        if (state.attCat === 'teachers') { lst = db.teachers; mapObj = day.teachers; }
+        else if (state.attCat === 'drivers') { lst = db.drivers; mapObj = day.drivers; }
+        else if (state.attCat.indexOf('role:') === 0) {
+          var rid = state.attCat.slice(5);
+          lst = db.customStaff.filter(function (c) { return c.roleId === rid; });
+          mapObj = day.custom[rid] || {};
+        }
+        var bk = buckets(lst, mapObj, true, state.attDate);
+        sumEl.textContent = bk.P.length + ' Present · ' + bk.H.length + ' Half · ' + bk.A.length + ' Absent · ' + bk.L.length + ' On Leave';
+      }
+    }
+
     var allPBtn = document.getElementById('att-all-p');
     if (allPBtn) allPBtn.onclick = function () {
+      if (busyActions.allP) return;
+      busyActions.allP = true;
+      HK.setBtnLoading(allPBtn, true, 'Marking…');
+      var pathSlices = {};
       if (state.attCat === 'students') {
         db.students.filter(function (s) { return s.cls === state.attCls; }).forEach(function (s) { day.students[s.id] = 'P'; });
       } else if (state.attCat === 'teachers') {
@@ -516,20 +567,44 @@
           if (!HK.getApprovedLeave(db, c.id, state.attDate)) day.custom[rid][c.id] = 'P';
         });
       }
-      save({ att: db.att }, 'Marked Present!').then(renderPage);
+      el.querySelectorAll('[data-av]').forEach(function (btn) {
+        btn.className = 'att-btn' + (btn.getAttribute('data-av') === 'P' ? ' active-P' : '');
+      });
+      refreshAttSummaryInPlace();
+      pathSlices.att = db.att;
+      save(pathSlices, 'Marked all Present!').then(function () {
+        busyActions.allP = false;
+        HK.setBtnLoading(allPBtn, false);
+      });
     };
 
+    // Instant 0ms optimistic attendance marking (zero blink, tiny targeted PUT!)
     el.querySelectorAll('[data-ai]').forEach(function (b) {
       b.onclick = function () {
         var id = b.getAttribute('data-ai'), val = b.getAttribute('data-av');
-        if (state.attCat === 'students') day.students[id] = val;
-        else if (state.attCat === 'teachers') day.teachers[id] = val;
-        else if (state.attCat === 'drivers') day.drivers[id] = val;
-        else if (state.attCat.indexOf('role:') === 0) {
+        var pathParts = null;
+        if (state.attCat === 'students') {
+          day.students[id] = val;
+          pathParts = ['att', state.attDate, 'students', id];
+        } else if (state.attCat === 'teachers') {
+          day.teachers[id] = val;
+          pathParts = ['att', state.attDate, 'teachers', id];
+        } else if (state.attCat === 'drivers') {
+          day.drivers[id] = val;
+          pathParts = ['att', state.attDate, 'drivers', id];
+        } else if (state.attCat.indexOf('role:') === 0) {
           var rid = state.attCat.slice(5); if (!day.custom[rid]) day.custom[rid] = {};
           day.custom[rid][id] = val;
+          pathParts = ['att', state.attDate, 'custom', rid, id];
         }
-        save({ att: db.att }, 'Saved').then(renderPage);
+        var grp = b.parentElement;
+        if (grp) {
+          grp.querySelectorAll('.att-btn').forEach(function (sib) {
+            sib.className = 'att-btn' + (sib === b ? ' active-' + val : '');
+          });
+        }
+        refreshAttSummaryInPlace();
+        if (pathParts) saveAttCell(pathParts, val);
       };
     });
   }
@@ -682,98 +757,110 @@
      5. STUDENTS (students.html) — Classes First + Search + Delete
      ========================================================= */
   function renderStudents(el) {
-    var searching = state.stSearch.trim().length > 0;
-
-    if (!state.stCls && !searching) {
-      el.innerHTML =
-        heroBanner('Directory', 'Students (' + db.students.length + ')', 'Pick a class to view students or search across the whole school.',
-          '<button type="button" id="st-add-toggle" class="btn btn-gold">+ Add Student</button>') +
-        '<section class="panel glass-strong space-y-4">' +
-          '<div class="flex-row" style="justify-content:space-between;">' +
-            '<input id="st-search" class="input" style="max-width:340px;" placeholder="🔍 Search any student, guardian or phone..." value="' + HK.esc(state.stSearch) + '"/>' +
+    function buildStudentCardsHtml(list) {
+      if (!list.length) return '<div class="empty-state">No students found. Tap "+ Add Student" to add one.</div>';
+      return '<div class="cards-grid">' + list.map(function (s) {
+        return '<article class="person-card">' +
+          '<div class="person-head">' +
+            '<div class="avatar-circle" style="background:linear-gradient(135deg,#0369a1,#1d4ed8);">' + HK.esc(HK.initials(s.name)) + '</div>' +
+            '<div style="min-width:0;flex:1;">' +
+              '<div style="font-weight:800;font-size:15px;" class="break-words">' + HK.esc(s.name) + '</div>' +
+              '<div style="font-size:12px;opacity:0.75;">' + HK.clsLabel(s.cls) + (s.roll ? ' · Roll #' + HK.esc(s.roll) : '') + '</div>' +
+            '</div>' +
           '</div>' +
-          '<div class="class-cards-grid">' + HK_DB.CLASSES.map(function (c) {
-            var cnt = db.students.filter(function (s) { return s.cls === c; }).length;
-            return '<button type="button" class="class-card' + (cnt > 0 ? ' done' : '') + '" data-scls="' + HK.esc(c) + '">' +
-              '<span class="class-card-name">' + HK.clsLabel(c) + '</span>' +
-              '<div class="class-card-meta" style="font-size:13px;"><strong>' + cnt + '</strong> student' + (cnt === 1 ? '' : 's') + '</div>' +
-            '</button>';
-          }).join('') + '</div>' +
-        '</section>';
-
-      document.getElementById('st-search').oninput = function () { state.stSearch = this.value; renderPage(); var i = document.getElementById('st-search'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
-      el.querySelectorAll('[data-scls]').forEach(function (b) { b.onclick = function () { state.stCls = b.getAttribute('data-scls'); renderPage(); }; });
-      document.getElementById('st-add-toggle').onclick = function () { openAddStudentModal('1'); };
-      return;
+          '<div class="space-y-1" style="font-size:12.5px;">' +
+            '<div class="id-detail-row"><span class="id-detail-k">Guardian</span><span class="id-detail-v">' + HK.esc(s.guardian || '—') + '</span></div>' +
+            '<div class="id-detail-row"><span class="id-detail-k">Phone</span><span class="id-detail-v">' + HK.esc(s.phone || '—') + '</span></div>' +
+            (s.address ? '<div class="id-detail-row"><span class="id-detail-k">Address</span><span class="id-detail-v">' + HK.esc(s.address) + '</span></div>' : '') +
+          '</div>' +
+          '<div class="flex-row" style="justify-content:space-between;margin-top:4px;">' +
+            '<div class="flex-row">' +
+              (s.phone ? '<a class="btn btn-success btn-sm" target="_blank" rel="noopener" href="' + HK.whatsappUrl(s.phone, 'Namaste from H.K. Hind Public School regarding ' + s.name) + '">WA</a>' : '') +
+              '<button type="button" class="btn btn-ghost btn-sm" data-est="' + HK.esc(s.id) + '">Edit</button>' +
+            '</div>' +
+            '<button type="button" class="btn btn-danger btn-sm" data-dst="' + HK.esc(s.id) + '">Delete</button>' +
+          '</div>' +
+        '</article>';
+      }).join('') + '</div>';
     }
 
-    var list = db.students.filter(function (s) {
-      if (!searching && state.stCls && s.cls !== state.stCls) return false;
-      if (searching && (s.name + ' ' + (s.guardian || '') + ' ' + (s.phone || '') + ' ' + (s.address || '')).toLowerCase().indexOf(state.stSearch.toLowerCase()) === -1) return false;
-      return true;
-    });
+    function bindStudentCardActions(container) {
+      container.querySelectorAll('[data-est]').forEach(function (b) {
+        b.onclick = function () {
+          var stu = db.students.find(function (x) { return x.id === b.getAttribute('data-est'); });
+          if (stu) openAddStudentModal(stu.cls, stu);
+        };
+      });
+      container.querySelectorAll('[data-dst]').forEach(function (b) {
+        b.onclick = function () {
+          var id = b.getAttribute('data-dst');
+          confirmModal('Delete student?', 'Remove this student record permanently?', 'Delete', function () {
+            db.students = db.students.filter(function (x) { return x.id !== id; });
+            save({ students: db.students }, 'Student deleted').then(renderPage);
+          });
+        };
+      });
+    }
 
+    function classGridHtml() {
+      return '<div class="class-cards-grid">' + HK_DB.CLASSES.map(function (c) {
+        var cnt = db.students.filter(function (s) { return s.cls === c; }).length;
+        return '<button type="button" class="class-card' + (cnt > 0 ? ' done' : '') + '" data-scls="' + HK.esc(c) + '">' +
+          '<span class="class-card-name">' + HK.clsLabel(c) + '</span>' +
+          '<div class="class-card-meta" style="font-size:13px;"><strong>' + cnt + '</strong> student' + (cnt === 1 ? '' : 's') + '</div>' +
+        '</button>';
+      }).join('') + '</div>';
+    }
+
+    function updateResults() {
+      var wrap = document.getElementById('st-results-wrap');
+      if (!wrap) return;
+      var q = state.stSearch.trim().toLowerCase();
+      if (!state.stCls && !q) {
+        wrap.innerHTML = classGridHtml();
+        wrap.querySelectorAll('[data-scls]').forEach(function (b) { b.onclick = function () { state.stCls = b.getAttribute('data-scls'); renderPage(); }; });
+        return;
+      }
+      var list = db.students.filter(function (s) {
+        if (!q && state.stCls && s.cls !== state.stCls) return false;
+        if (q && (s.name + ' ' + (s.guardian || '') + ' ' + (s.phone || '') + ' ' + (s.address || '')).toLowerCase().indexOf(q) === -1) return false;
+        return true;
+      });
+      wrap.innerHTML = buildStudentCardsHtml(list);
+      bindStudentCardActions(wrap);
+    }
+
+    var clsList = state.stCls ? db.students.filter(function (s) { return s.cls === state.stCls; }) : [];
     el.innerHTML =
-      heroBanner(searching ? 'Search Results' : HK.clsLabel(state.stCls),
-        searching ? 'Matching Students (' + list.length + ')' : HK.clsLabel(state.stCls) + ' Students (' + list.length + ')',
-        'View full student details, contact parents on WhatsApp, or delete records.',
-        '<button type="button" id="st-back" class="btn btn-ghost">← All Classes</button>' +
+      heroBanner(state.stCls ? HK.clsLabel(state.stCls) : 'Directory',
+        state.stCls ? HK.clsLabel(state.stCls) + ' Students (' + clsList.length + ')' : 'Students (' + db.students.length + ')',
+        state.stCls ? 'View full student details, contact parents on WhatsApp, or delete records.' : 'Pick a class to view students or tap Search to find anyone across the school.',
+        (state.stCls ? '<button type="button" id="st-back" class="btn btn-ghost">← All Classes</button>' : '') +
         '<button type="button" id="st-add-btn" class="btn btn-gold">+ Add Student</button>' +
-        (!searching && list.length ? '<button type="button" id="st-del-cls" class="btn btn-danger">🗑️ Delete Class</button>' : '')) +
+        (state.stCls && clsList.length ? '<button type="button" id="st-del-cls" class="btn btn-danger">Delete Class</button>' : '')) +
       '<section class="panel glass-strong space-y-4">' +
-        '<div class="flex-row" style="justify-content:space-between;">' +
-          '<input id="st-search" class="input" style="max-width:320px;" placeholder="🔍 Search student..." value="' + HK.esc(state.stSearch) + '"/>' +
+        '<div class="flex-row" style="justify-content:space-between;align-items:center;">' +
+          '<h2 class="panel-title" style="font-size:18px;">' + (state.stCls ? HK.clsLabel(state.stCls) + ' Roster' : 'All Classes') + '</h2>' +
+          HK.searchExpandHtml('st-search', 'Search student, parent or phone…', state.stSearch) +
         '</div>' +
-        (list.length ? '<div class="cards-grid">' + list.map(function (s) {
-          return '<article class="person-card">' +
-            '<div class="person-head">' +
-              '<div class="avatar-circle" style="background:linear-gradient(135deg,#0369a1,#1d4ed8);">' + HK.esc(HK.initials(s.name)) + '</div>' +
-              '<div style="min-width:0;flex:1;">' +
-                '<div style="font-weight:800;font-size:15px;" class="break-words">' + HK.esc(s.name) + '</div>' +
-                '<div style="font-size:12px;opacity:0.75;">' + HK.clsLabel(s.cls) + (s.roll ? ' · Roll #' + HK.esc(s.roll) : '') + '</div>' +
-              '</div>' +
-            '</div>' +
-            '<div class="space-y-1" style="font-size:12.5px;">' +
-              '<div class="id-detail-row"><span class="id-detail-k">Guardian</span><span class="id-detail-v">' + HK.esc(s.guardian || '—') + '</span></div>' +
-              '<div class="id-detail-row"><span class="id-detail-k">Phone</span><span class="id-detail-v">' + HK.esc(s.phone || '—') + '</span></div>' +
-              (s.address ? '<div class="id-detail-row"><span class="id-detail-k">Address</span><span class="id-detail-v">' + HK.esc(s.address) + '</span></div>' : '') +
-            '</div>' +
-            '<div class="flex-row" style="justify-content:space-between;margin-top:4px;">' +
-              '<div class="flex-row">' +
-                (s.phone ? '<a class="btn btn-success btn-sm" target="_blank" rel="noopener" href="' + HK.whatsappUrl(s.phone, 'Namaste from H.K. Hind Public School regarding ' + s.name) + '">WA</a>' : '') +
-                '<button type="button" class="btn btn-ghost btn-sm" data-est="' + HK.esc(s.id) + '">Edit</button>' +
-              '</div>' +
-              '<button type="button" class="btn btn-danger btn-sm" data-dst="' + HK.esc(s.id) + '">Delete</button>' +
-            '</div>' +
-          '</article>';
-        }).join('') + '</div>' : '<div class="empty-state">No students found. Tap "+ Add Student" to add one.</div>') +
+        '<div id="st-results-wrap"></div>' +
       '</section>';
 
-    document.getElementById('st-back').onclick = function () { state.stCls = ''; state.stSearch = ''; renderPage(); };
+    updateResults();
+    HK.bindSearchExpand('st-search', function (val) {
+      state.stSearch = val;
+      updateResults();
+    });
+    var bk = document.getElementById('st-back');
+    if (bk) bk.onclick = function () { state.stCls = ''; state.stSearch = ''; renderPage(); };
     document.getElementById('st-add-btn').onclick = function () { openAddStudentModal(state.stCls || '1'); };
-    document.getElementById('st-search').oninput = function () { state.stSearch = this.value; renderPage(); var i = document.getElementById('st-search'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
     var delCls = document.getElementById('st-del-cls');
     if (delCls) delCls.onclick = function () {
-      confirmModal('Delete all ' + HK.clsLabel(state.stCls) + ' students?', 'This will remove all ' + list.length + ' student records in ' + HK.clsLabel(state.stCls) + '.', 'Delete All', function () {
+      confirmModal('Delete all ' + HK.clsLabel(state.stCls) + ' students?', 'This will remove all ' + clsList.length + ' student records in ' + HK.clsLabel(state.stCls) + '.', 'Delete All', function () {
         db.students = db.students.filter(function (x) { return x.cls !== state.stCls; });
         save({ students: db.students }, 'Class cleared').then(renderPage);
       });
     };
-    el.querySelectorAll('[data-est]').forEach(function (b) {
-      b.onclick = function () {
-        var stu = db.students.find(function (x) { return x.id === b.getAttribute('data-est'); });
-        if (stu) openAddStudentModal(stu.cls, stu);
-      };
-    });
-    el.querySelectorAll('[data-dst]').forEach(function (b) {
-      b.onclick = function () {
-        var id = b.getAttribute('data-dst');
-        confirmModal('Delete student?', 'Remove this student record permanently?', 'Delete', function () {
-          db.students = db.students.filter(function (x) { return x.id !== id; });
-          save({ students: db.students }, 'Student deleted').then(renderPage);
-        });
-      };
-    });
   }
 
   function openAddStudentModal(defaultCls, existing) {
@@ -804,6 +891,9 @@
     document.getElementById('st-modal').onclick = function (e) { if (e.target.id === 'st-modal') root.innerHTML = ''; };
     document.getElementById('st-m-form').onsubmit = function (e) {
       e.preventDefault();
+      if (busyActions.stModal) return;
+      busyActions.stModal = true;
+      var btn = e.target.querySelector('button[type="submit"]');
       var data = {
         name: document.getElementById('sm-name').value.trim(),
         cls: document.getElementById('sm-cls').value,
@@ -818,8 +908,11 @@
         db.students.push(Object.assign({ id: HK.uid('st') }, data));
         state.stCls = data.cls;
       }
-      root.innerHTML = '';
-      save({ students: db.students }, existing ? 'Student updated!' : 'Student added!').then(renderPage);
+      save({ students: db.students }, existing ? 'Student updated!' : 'Student added!', btn, 'Saving…').then(function () {
+        busyActions.stModal = false;
+        root.innerHTML = '';
+        renderPage();
+      });
     };
   }
 
@@ -885,22 +978,21 @@
 
   function renderTeachers(el) {
     var list = db.teachers || [];
-    el.innerHTML =
-      heroBanner('Faculty Room', 'Teachers (' + list.length + ')', 'Staff ID cards with full details & monthly attendance calendar.') +
-      '<section class="panel glass-strong space-y-4">' +
-        '<h2 class="panel-title">Add New Teacher</h2>' +
-        '<form id="tc-form" class="form-grid">' +
-          '<div class="field"><label>Full Name</label><input id="tc-name" class="input" required placeholder="e.g. Sunita Sharma"/></div>' +
-          '<div class="field"><label>Subject</label><input id="tc-sub" class="input" placeholder="e.g. Math, Science"/></div>' +
-          '<div class="field"><label>Classes</label><input id="tc-cls" class="input" placeholder="e.g. 6, 7, 8"/></div>' +
-          '<div class="field"><label>Qualification</label><input id="tc-qual" class="input" placeholder="e.g. B.Ed, M.A."/></div>' +
-          '<div class="field"><label>Phone</label><input id="tc-ph" class="input" placeholder="10-digit mobile"/></div>' +
-          '<div class="field"><label>Login ID</label><input id="tc-uid" class="input" required placeholder="e.g. TCH01"/></div>' +
-          '<div class="field"><label>Login PIN</label><input id="tc-pin" type="password" class="input" required placeholder="4+ digits"/></div>' +
-          '<div class="field" style="justify-content:flex-end;"><button type="submit" class="btn btn-primary">+ Add Teacher</button></div>' +
-        '</form>' +
-      '</section>' +
-      (list.length ? '<section class="cards-grid">' + list.map(function (t) {
+    var tSearch = '';
+
+    function drawList() {
+      var wrap = document.getElementById('tc-cards-wrap');
+      if (!wrap) return;
+      var q = tSearch.trim().toLowerCase();
+      var filtered = list.filter(function (t) {
+        if (!q) return true;
+        return (t.name + ' ' + (t.subject || '') + ' ' + (t.classes || '') + ' ' + (t.phone || '')).toLowerCase().indexOf(q) !== -1;
+      });
+      if (!filtered.length) {
+        wrap.innerHTML = '<div class="panel glass-strong empty-state">' + (list.length ? 'No matching teachers found.' : 'No teachers added yet. Add your first teacher above.') + '</div>';
+        return;
+      }
+      wrap.innerHTML = '<div class="cards-grid">' + filtered.map(function (t) {
         var cred = db.auth.staff[t.id] || {};
         return '<article class="id-card magnetic-card">' +
           '<div class="id-card-stripe">' +
@@ -918,22 +1010,68 @@
             '<div>' +
               '<div class="id-detail-row"><span class="id-detail-k">Classes</span><span class="id-detail-v">' + HK.esc(t.classes || '—') + '</span></div>' +
               '<div class="id-detail-row"><span class="id-detail-k">Qualification</span><span class="id-detail-v">' + HK.esc(t.qualification || '—') + '</span></div>' +
-              '<div class="id-detail-row"><span class="id-detail-k">Phone</span><span class="id-detail-v">' + HK.esc(t.phone || '—') + '</span></div>' +
+              '<div class="id-detail-row"><span class="id-detail-k">Phone</span><span class="id-detail-v tabular-nums">' + HK.esc(t.phone || '—') + '</span></div>' +
               '<div class="id-detail-row"><span class="id-detail-k">PIN</span><span class="id-detail-v">•••• <small style="opacity:0.65;">(in Settings)</small></span></div>' +
             '</div>' +
             '<div class="flex-row" style="justify-content:space-between;margin-top:auto;padding-top:6px;">' +
               '<div class="flex-row">' +
-                '<button type="button" class="btn btn-primary btn-sm" data-tcal="' + HK.esc(t.id) + '">📅 Calendar</button>' +
-                (t.phone ? '<a class="btn btn-success btn-sm" target="_blank" rel="noopener" href="' + HK.whatsappUrl(t.phone, 'Namaste ' + t.name + ' ji') + '">WA</a>' : '') +
+                '<button type="button" class="btn btn-primary btn-sm" data-tcal="' + HK.esc(t.id) + '">' + HK.uiIcon('calendar', 14) + '<span>Calendar</span></button>' +
+                (t.phone ? '<a class="btn btn-success btn-sm" target="_blank" rel="noopener" href="' + HK.whatsappUrl(t.phone, 'Namaste ' + t.name + ' ji') + '">WhatsApp</a>' : '') +
               '</div>' +
               '<button type="button" class="btn btn-danger btn-sm" data-dt="' + HK.esc(t.id) + '">Delete</button>' +
             '</div>' +
           '</div>' +
         '</article>';
-      }).join('') + '</section>' : '<div class="panel glass-strong empty-state">No teachers added yet. Add your first teacher above!</div>');
+      }).join('') + '</div>';
+
+      wrap.querySelectorAll('[data-tcal]').forEach(function (b) {
+        b.onclick = function () {
+          var tc = db.teachers.find(function (x) { return x.id === b.getAttribute('data-tcal'); });
+          if (tc) openTeacherCalendarModal(tc);
+        };
+      });
+      wrap.querySelectorAll('[data-dt]').forEach(function (b) {
+        b.onclick = function () {
+          var id = b.getAttribute('data-dt');
+          confirmModal('Delete teacher?', 'This will remove the teacher ID card and login credentials.', 'Delete', function () {
+            db.teachers = db.teachers.filter(function (x) { return x.id !== id; }); delete db.auth.staff[id];
+            save({ teachers: db.teachers, auth: db.auth }, 'Teacher deleted').then(renderPage);
+          });
+        };
+      });
+    }
+
+    el.innerHTML =
+      heroBanner('Faculty Room', 'Teachers (' + list.length + ')', 'Staff ID cards with full details & monthly attendance calendar.') +
+      '<section class="panel glass-strong space-y-4">' +
+        '<div class="panel-head" style="margin-bottom:0;">' +
+          '<h2 class="panel-title">Add New Teacher</h2>' +
+          HK.searchExpandHtml('tc-search', 'Search teacher, subject or class…', tSearch) +
+        '</div>' +
+        '<form id="tc-form" class="form-grid">' +
+          '<div class="field"><label>Full Name</label><input id="tc-name" class="input" required placeholder="e.g. Sunita Sharma"/></div>' +
+          '<div class="field"><label>Subject</label><input id="tc-sub" class="input" placeholder="e.g. Math, Science"/></div>' +
+          '<div class="field"><label>Classes</label><input id="tc-cls" class="input" placeholder="e.g. 6, 7, 8"/></div>' +
+          '<div class="field"><label>Qualification</label><input id="tc-qual" class="input" placeholder="e.g. B.Ed, M.A."/></div>' +
+          '<div class="field"><label>Phone</label><input id="tc-ph" class="input" placeholder="10-digit mobile"/></div>' +
+          '<div class="field"><label>Login ID</label><input id="tc-uid" class="input" required placeholder="e.g. TCH01"/></div>' +
+          '<div class="field"><label>Login PIN</label><input id="tc-pin" type="password" class="input" required placeholder="4+ digits"/></div>' +
+          '<div class="field" style="justify-content:flex-end;"><button type="submit" id="tc-submit" class="btn btn-primary">+ Add Teacher</button></div>' +
+        '</form>' +
+      '</section>' +
+      '<div id="tc-cards-wrap"></div>';
+
+    drawList();
+    HK.bindSearchExpand('tc-search', function (val) {
+      tSearch = val;
+      drawList();
+    });
 
     document.getElementById('tc-form').onsubmit = function (e) {
       e.preventDefault();
+      if (busyActions.tcAdd) return;
+      busyActions.tcAdd = true;
+      var btn = document.getElementById('tc-submit');
       var id = HK.uid('tc');
       db.teachers.push({
         id: id,
@@ -945,23 +1083,11 @@
         active: true,
       });
       db.auth.staff[id] = { id: document.getElementById('tc-uid').value.trim().toUpperCase(), pin: document.getElementById('tc-pin').value.trim(), roleKey: 'teacher' };
-      save({ teachers: db.teachers, auth: db.auth }, 'Teacher added!').then(renderPage);
+      save({ teachers: db.teachers, auth: db.auth }, 'Teacher added!', btn, 'Adding…').then(function () {
+        busyActions.tcAdd = false;
+        renderPage();
+      });
     };
-    el.querySelectorAll('[data-tcal]').forEach(function (b) {
-      b.onclick = function () {
-        var t = db.teachers.find(function (x) { return x.id === b.getAttribute('data-tcal'); });
-        if (t) openTeacherCalendarModal(t);
-      };
-    });
-    el.querySelectorAll('[data-dt]').forEach(function (b) {
-      b.onclick = function () {
-        var id = b.getAttribute('data-dt');
-        confirmModal('Delete teacher?', 'This will remove the teacher ID card and login.', 'Delete', function () {
-          db.teachers = db.teachers.filter(function (x) { return x.id !== id; }); delete db.auth.staff[id];
-          save({ teachers: db.teachers, auth: db.auth }, 'Teacher deleted').then(renderPage);
-        });
-      };
-    });
   }
 
   /* =========================================================
@@ -1125,15 +1251,15 @@
     el.innerHTML =
       heroBanner('Academics', 'Exams Schedule', 'Plan FA1–FA4, Half Yearly and Yearly date sheets.') +
       '<section class="panel glass-strong space-y-4">' +
-        '<div class="tabs-bar">' + HK_DB.EXAM_TABS.map(function (t) {
-          return '<button type="button" class="tab-btn' + (state.examTab === t.key ? ' active' : '') + '" data-ex="' + t.key + '">' + t.label + '</button>';
+        '<div class="tab-glide-bar" id="admin-exam-tabs">' + HK_DB.EXAM_TABS.map(function (t) {
+          return '<button type="button" class="tab-glide-btn' + (state.examTab === t.key ? ' active' : '') + '" data-ex="' + t.key + '">' + t.label + '</button>';
         }).join('') + '</div>' +
         '<form id="ex-form" class="form-grid">' +
           '<div class="field"><label>Class</label><select id="ex-cl" class="select">' + HK_DB.CLASSES.map(function (c) { return '<option value="' + c + '">' + HK.clsLabel(c) + '</option>'; }).join('') + '</select></div>' +
           '<div class="field"><label>Subject</label><input id="ex-sb" class="input" required placeholder="Hindi / Math"/></div>' +
           '<div class="field"><label>Date</label><input id="ex-dt" type="date" class="input" required value="' + HK.todayISO() + '"/></div>' +
           '<div class="field"><label>Time</label><input id="ex-tm" class="input" placeholder="09:00 AM"/></div>' +
-          '<div class="field" style="justify-content:flex-end;"><button type="submit" class="btn btn-primary">+ Add Paper</button></div>' +
+          '<div class="field" style="justify-content:flex-end;"><button type="submit" id="ex-submit" class="btn btn-primary">+ Add Paper</button></div>' +
         '</form>' +
         '<div class="table-wrap"><table class="data-table"><thead><tr><th>Class</th><th>Subject</th><th>Date</th><th>Time</th><th>Action</th></tr></thead><tbody>' +
           (papers.length ? papers.map(function (p) {
@@ -1142,14 +1268,23 @@
         '</tbody></table></div>' +
       '</section>';
 
+    HK.initGlideTabs(document.getElementById('admin-exam-tabs'), 'admin-exams');
     el.querySelectorAll('[data-ex]').forEach(function (b) { b.onclick = function () { state.examTab = b.getAttribute('data-ex'); renderPage(); }; });
     document.getElementById('ex-form').onsubmit = function (e) {
       e.preventDefault();
+      if (busyActions.examAdd) return;
+      busyActions.examAdd = true;
+      var btn = document.getElementById('ex-submit');
       db.exams[state.examTab].push({ id: HK.uid('ex'), cls: document.getElementById('ex-cl').value, subject: document.getElementById('ex-sb').value.trim(), date: document.getElementById('ex-dt').value, time: document.getElementById('ex-tm').value.trim() });
-      save({ exams: db.exams }, 'Paper added').then(renderPage);
+      save({ exams: db.exams }, 'Paper added', btn, 'Adding…').then(function () { busyActions.examAdd = false; renderPage(); });
     };
     el.querySelectorAll('[data-de]').forEach(function (b) {
-      b.onclick = function () { db.exams[state.examTab] = db.exams[state.examTab].filter(function (x) { return x.id !== b.getAttribute('data-de'); }); save({ exams: db.exams }, 'Removed').then(renderPage); };
+      b.onclick = function () {
+        if (busyActions.examDel) return;
+        busyActions.examDel = true;
+        db.exams[state.examTab] = db.exams[state.examTab].filter(function (x) { return x.id !== b.getAttribute('data-de'); });
+        save({ exams: db.exams }, 'Removed', b, '…').then(function () { busyActions.examDel = false; renderPage(); });
+      };
     });
   }
 
@@ -1351,12 +1486,14 @@
 
     el.querySelectorAll('[data-la]').forEach(function (b) {
       b.onclick = function () {
-        var lv = db.leaves.find(function (x) { return x.id === b.getAttribute('data-la'); });
+        var id = b.getAttribute('data-la');
+        if (busyActions['la_' + id]) return;
+        var lv = db.leaves.find(function (x) { return x.id === id; });
         if (!lv) return;
+        busyActions['la_' + id] = true;
         lv.approved = !lv.approved;
         lv.approvedAt = lv.approved ? Date.now() : null;
         applyLeaveToAttendance(lv, lv.approved);
-        // Manage targeted personal leave-approved notice visible ONLY to this staff member
         db.notices = (db.notices || []).filter(function (n) { return n.leaveId !== lv.id; });
         if (lv.approved) {
           db.notices.unshift({
@@ -1370,17 +1507,21 @@
             kind: 'leave',
           });
         }
-        save({ leaves: db.leaves, att: db.att, notices: db.notices }, lv.approved ? 'Leave approved — notified staff & marked Leave!' : 'Leave approval undone').then(renderPage);
+        save({ leaves: db.leaves, att: db.att, notices: db.notices }, lv.approved ? 'Leave approved — notified staff!' : 'Leave approval undone', b, lv.approved ? 'Approving…' : 'Updating…')
+          .then(function () { busyActions['la_' + id] = false; renderPage(); });
       };
     });
     el.querySelectorAll('[data-ld]').forEach(function (b) {
       b.onclick = function () {
         var id = b.getAttribute('data-ld');
+        if (busyActions['ld_' + id]) return;
+        busyActions['ld_' + id] = true;
         var lv = db.leaves.find(function (x) { return x.id === id; });
         if (lv && lv.approved) applyLeaveToAttendance(lv, false);
         db.leaves = db.leaves.filter(function (x) { return x.id !== id; });
         db.notices = (db.notices || []).filter(function (n) { return n.leaveId !== id; });
-        save({ leaves: db.leaves, att: db.att, notices: db.notices }, 'Leave deleted').then(renderPage);
+        save({ leaves: db.leaves, att: db.att, notices: db.notices }, 'Leave deleted', b, '…')
+          .then(function () { busyActions['ld_' + id] = false; renderPage(); });
       };
     });
   }
@@ -1412,6 +1553,9 @@
 
     document.getElementById('nt-form').onsubmit = function (e) {
       e.preventDefault();
+      if (busyActions.ntAdd) return;
+      busyActions.ntAdd = true;
+      var btn = e.target.querySelector('button[type="submit"]');
       var exp = document.getElementById('nt-exp').value;
       db.notices.unshift({
         id: HK.uid('nt'),
@@ -1423,10 +1567,16 @@
         pinned: false,
         kind: document.getElementById('nt-k').value,
       });
-      save({ notices: db.notices }, 'Notice published!').then(renderPage);
+      save({ notices: db.notices }, 'Notice published!', btn, 'Publishing…').then(function () { busyActions.ntAdd = false; renderPage(); });
     };
     el.querySelectorAll('[data-dn]').forEach(function (b) {
-      b.onclick = function () { db.notices = db.notices.filter(function (x) { return x.id !== b.getAttribute('data-dn'); }); save({ notices: db.notices }, 'Deleted').then(renderPage); };
+      b.onclick = function () {
+        var id = b.getAttribute('data-dn');
+        if (busyActions['dn_' + id]) return;
+        busyActions['dn_' + id] = true;
+        db.notices = db.notices.filter(function (x) { return x.id !== id; });
+        save({ notices: db.notices }, 'Deleted', b, '…').then(function () { busyActions['dn_' + id] = false; renderPage(); });
+      };
     });
   }
 
@@ -1567,7 +1717,7 @@
   renderPage();
   setInterval(function () { HK.updateClockUI(db.settings); }, 1000);
 
-  // Silent background updates (only re-render when real data changes & no modal is open)
+  // Silent background updates (only re-render when real data changes & no modal or action is active)
   HK_DB.subscribeDB(
     function (liveDb) {
       db = liveDb;
@@ -1575,7 +1725,8 @@
       HK.updateClockUI(db.settings);
       var modalOpen = document.getElementById('admin-modal-root') && document.getElementById('admin-modal-root').children.length > 0;
       var activeTag = document.activeElement ? document.activeElement.tagName : '';
-      if (!modalOpen && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
+      var anyBusy = Object.keys(busyActions).some(function (k) { return busyActions[k]; });
+      if (!modalOpen && !anyBusy && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
         renderPage();
       }
     },

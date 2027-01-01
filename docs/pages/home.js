@@ -203,6 +203,7 @@
     if (!card) return;
     card.addEventListener('click', function (e) {
       e.preventDefault();
+      if (id === 'door-admin' && HK.clearAdminSession) HK.clearAdminSession();
       var href = card.getAttribute('href');
       card.classList.add('door-open');
       setTimeout(function () { HK.navigateWithWalkthrough(href); }, 200);

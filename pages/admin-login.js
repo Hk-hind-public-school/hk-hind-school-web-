@@ -10,11 +10,8 @@
   HK.renderHeader('hk-header', { settings: db.settings });
   setInterval(function () { HK.updateClockUI(db.settings); }, 1000);
 
-  var existing = HK.getSession();
-  if (existing && existing.role === 'admin') {
-    window.location.replace('./admin.html');
-    return;
-  }
+  // Always require password when entering Admin Login (no auto-login!)
+  HK.clearAdminSession();
 
   function updateSoundBtn() {
     var on = HK.isSoundEnabled();
@@ -35,10 +32,13 @@
     document.getElementById('login-kicker').textContent = setup ? '🛡️ Principal Office' : '🛡️ First-Time Principal Setup';
     document.getElementById('login-heading').textContent = setup ? 'Admin Sign In' : 'Set Principal Login';
     document.getElementById('login-sub').textContent = setup
-      ? 'Write your credentials on the board to enter.'
+      ? 'Enter your username and password to open the Principal Office.'
       : 'Create your Admin ID and password to get started.';
     document.getElementById('confirm-wrap').classList.toggle('hidden', setup);
-    document.getElementById('login-submit-btn').textContent = setup ? 'Enter Principal Office →' : 'Save Login & Enter →';
+    var sb = document.getElementById('login-submit-btn');
+    if (sb && !sb.disabled) {
+      sb.textContent = setup ? 'Enter Principal Office →' : 'Save Login & Enter →';
+    }
   }
 
   syncFormMode();
@@ -58,6 +58,8 @@
   var uInput = document.getElementById('admin-user');
   var pInput = document.getElementById('admin-pass');
   var cInput = document.getElementById('admin-confirm');
+  var submitBtn = document.getElementById('login-submit-btn');
+  var submitting = false;
 
   uInput.addEventListener('input', function () { pulseChalk('user'); });
   pInput.addEventListener('input', function () { pulseChalk('pass'); });
@@ -82,6 +84,7 @@
 
   document.getElementById('admin-login-form').addEventListener('submit', function (e) {
     e.preventDefault();
+    if (submitting) return;
     document.getElementById('login-error').classList.add('hidden');
 
     if (!dbLoaded) {
@@ -91,20 +94,22 @@
 
     var idClean = uInput.value.trim().toUpperCase();
     var pwClean = pInput.value.trim();
-    var remember = document.getElementById('admin-remember').checked;
 
     if (!isSetupDone()) {
       if (idClean.length < 3) return showErr('Enter an Admin ID (at least 3 characters).');
       if (pwClean.length < 4) return showErr('Create a password (at least 4 characters).');
       if (pwClean !== cInput.value.trim()) return showErr('Passwords do not match.');
+      submitting = true;
+      HK.setBtnLoading(submitBtn, true, 'Saving…');
       db.auth.admin = { id: idClean, password: pwClean, setupDone: true };
-      HK_DB.patchSlices({ auth: db.auth }).then(function (status) {
+      HK_DB.patchSlices({ auth: db.auth }, db).then(function (status) {
         if (status === 'live') {
-          try { localStorage.setItem('hk_school_cache_v2', JSON.stringify(db)); } catch (er) {}
-          HK.saveSession({ role: 'admin', id: idClean, name: 'Principal' }, remember);
+          HK.saveSession({ role: 'admin', id: idClean, name: 'Principal' }, false);
           HK.playSuccess();
           HK.navigateWithWalkthrough('./admin.html');
         } else {
+          submitting = false;
+          HK.setBtnLoading(submitBtn, false);
           showErr('Could not save login. Check your internet connection.');
         }
       });
@@ -116,12 +121,13 @@
       return showErr('Incorrect username or password. Please try again.');
     }
 
-    HK.saveSession({ role: 'admin', id: expectedId, name: 'Principal' }, remember);
+    submitting = true;
+    HK.setBtnLoading(submitBtn, true, 'Opening…');
+    HK.saveSession({ role: 'admin', id: expectedId, name: 'Principal' }, false);
     HK.playSuccess();
     HK.navigateWithWalkthrough('./admin.html');
   });
 
-  // Single live subscription (no duplicate fetchDB race!)
   HK_DB.subscribeDB(
     function (liveDb) {
       db = liveDb;

@@ -116,16 +116,37 @@
     try {
       var val = JSON.stringify(session);
       sessionStorage.setItem(SESSION_KEY, val);
-      if (remember) localStorage.setItem(SESSION_KEY, val);
-      else localStorage.removeItem(SESSION_KEY);
+      // Admin ALWAYS uses sessionStorage only (never auto-login across visits)
+      if (session && session.role === 'admin') {
+        localStorage.removeItem(SESSION_KEY);
+      } else if (remember) {
+        localStorage.setItem(SESSION_KEY, val);
+      } else {
+        localStorage.removeItem(SESSION_KEY);
+      }
     } catch (e) {}
   }
   function clearSession() {
     try { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); } catch (e) {}
   }
+  function clearAdminSession() {
+    try {
+      var sRaw = sessionStorage.getItem(SESSION_KEY);
+      if (sRaw && JSON.parse(sRaw).role === 'admin') sessionStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+    try {
+      var lRaw = localStorage.getItem(SESSION_KEY);
+      if (lRaw && JSON.parse(lRaw).role === 'admin') localStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+  }
   function requireAdmin() {
-    var s = getSession();
+    var s = null;
+    try {
+      var raw = sessionStorage.getItem(SESSION_KEY);
+      s = raw ? JSON.parse(raw) : null;
+    } catch (e) {}
     if (!s || s.role !== 'admin') {
+      clearAdminSession();
       window.location.replace('./admin-login.html');
       return null;
     }
@@ -544,6 +565,159 @@
     });
   }
 
+  /* ── Pulse Loading Button Helper (prevents double-tap!) ── */
+  function setBtnLoading(btn, isLoading, loadingLabel) {
+    if (!btn) return;
+    if (isLoading) {
+      if (btn.getAttribute('data-busy') === '1') return;
+      btn.setAttribute('data-busy', '1');
+      btn.setAttribute('data-orig-html', btn.innerHTML);
+      btn.disabled = true;
+      btn.classList.add('btn-loading');
+      btn.innerHTML = '<span class="pulse-ring" aria-hidden="true"></span><span>' + esc(loadingLabel || 'Saving…') + '</span>';
+    } else {
+      btn.removeAttribute('data-busy');
+      var orig = btn.getAttribute('data-orig-html');
+      if (orig !== null) btn.innerHTML = orig;
+      btn.removeAttribute('data-orig-html');
+      btn.disabled = false;
+      btn.classList.remove('btn-loading');
+    }
+  }
+
+  /* ── Gliding Tab Pill Controller ── */
+  var glidePrevRects = {};
+  function initGlideTabs(container, key, activeSelector) {
+    if (!container) return;
+    var sel = activeSelector || '.active';
+    var pill = container.querySelector('.tab-glide-pill');
+    if (!pill) {
+      pill = document.createElement('span');
+      pill.className = 'tab-glide-pill';
+      pill.setAttribute('aria-hidden', 'true');
+      container.insertBefore(pill, container.firstChild);
+    }
+    var activeBtn = container.querySelector('button' + sel + ', a' + sel);
+    if (!activeBtn) { pill.style.opacity = '0'; return; }
+
+    function place(el, instant) {
+      var x = el.offsetLeft;
+      var w = el.offsetWidth;
+      var y = el.offsetTop;
+      var h = el.offsetHeight;
+      if (instant) {
+        pill.style.transition = 'none';
+      } else {
+        pill.style.transition = 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1), height 240ms ease, opacity 180ms ease';
+      }
+      pill.style.opacity = '1';
+      pill.style.width = w + 'px';
+      pill.style.height = h + 'px';
+      pill.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
+      glidePrevRects[key] = { x: x, y: y, w: w, h: h };
+    }
+
+    var prev = glidePrevRects[key];
+    if (prev) {
+      pill.style.transition = 'none';
+      pill.style.opacity = '1';
+      pill.style.width = prev.w + 'px';
+      pill.style.height = prev.h + 'px';
+      pill.style.transform = 'translate3d(' + prev.x + 'px,' + prev.y + 'px,0)';
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          place(activeBtn, false);
+        });
+      });
+    } else {
+      place(activeBtn, true);
+    }
+
+    if (typeof activeBtn.scrollIntoView === 'function' && container.scrollWidth > container.clientWidth) {
+      try {
+        var left = activeBtn.offsetLeft - container.clientWidth / 2 + activeBtn.offsetWidth / 2;
+        container.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+      } catch (e) {}
+    }
+  }
+
+  /* ── Animated Expanding Search Button / Bar ── */
+  function searchExpandHtml(id, placeholder, value) {
+    var hasVal = String(value || '').length > 0;
+    return (
+      '<div class="search-expand' + (hasVal ? ' open' : '') + '" id="' + esc(id) + '-wrap">' +
+        '<button type="button" class="search-expand-btn" id="' + esc(id) + '-toggle" aria-label="Search" title="Search">' +
+          '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
+        '</button>' +
+        '<input type="search" class="search-expand-input" id="' + esc(id) + '" placeholder="' + esc(placeholder || 'Search...') + '" value="' + esc(value || '') + '" autocomplete="off"/>' +
+        '<button type="button" class="search-expand-clear" id="' + esc(id) + '-clear" aria-label="Clear search" title="Close search">×</button>' +
+      '</div>'
+    );
+  }
+
+  function bindSearchExpand(id, onInput) {
+    var wrap = document.getElementById(id + '-wrap');
+    var tog = document.getElementById(id + '-toggle');
+    var inp = document.getElementById(id);
+    var clr = document.getElementById(id + '-clear');
+    if (!wrap || !inp) return;
+
+    function openBar() {
+      wrap.classList.add('open');
+      setTimeout(function () { inp.focus(); }, 160);
+    }
+    if (tog) tog.onclick = function () {
+      if (wrap.classList.contains('open')) {
+        if (!inp.value) wrap.classList.remove('open');
+        else inp.focus();
+      } else openBar();
+    };
+    if (clr) clr.onclick = function () {
+      inp.value = '';
+      wrap.classList.remove('open');
+      onInput('');
+    };
+    inp.oninput = function () {
+      onInput(this.value);
+    };
+    inp.onblur = function () {
+      setTimeout(function () {
+        if (!inp.value && document.activeElement !== inp) wrap.classList.remove('open');
+      }, 150);
+    };
+    inp.onkeydown = function (e) {
+      if (e.key === 'Escape') {
+        inp.value = '';
+        wrap.classList.remove('open');
+        inp.blur();
+        onInput('');
+      }
+    };
+  }
+
+  /* ── Refined Monoline SVG Icons (no generic emoji scatter) ── */
+  function uiIcon(name, size) {
+    var s = size || 16;
+    var p = {
+      calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+      users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+      check: '<circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/>',
+      book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+      bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+      clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+      camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+      image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
+      share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>',
+      lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+      logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+      plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+      home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>',
+      trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
+    };
+    return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;">' + (p[name] || '') + '</svg>';
+  }
+
   global.HK = {
     MONS: MONS, MONS_FULL: MONS_FULL, DOW: DOW, ADMIN_NAV: ADMIN_NAV,
     pad: pad, uid: uid, esc: esc, todayISO: todayISO, addDaysISO: addDaysISO,
@@ -551,7 +725,7 @@
     timeToMin: timeToMin, inr: inr, clsLabel: clsLabel, initials: initials,
     whatsappUrl: whatsappUrl, parseChaptersText: parseChaptersText,
     isDateInRange: isDateInRange, getApprovedLeave: getApprovedLeave,
-    getSession: getSession, saveSession: saveSession, clearSession: clearSession, requireAdmin: requireAdmin,
+    getSession: getSession, saveSession: saveSession, clearSession: clearSession, clearAdminSession: clearAdminSession, requireAdmin: requireAdmin,
     getClockState: getClockState, isSoundEnabled: isSoundEnabled, setSoundEnabled: setSoundEnabled,
     playBell: playBell, playChalk: playChalk, playDoorChime: playDoorChime, playSuccess: playSuccess,
     logoSVG: logoSVG, schoolBusSVG: schoolBusSVG, festivalGraphic: festivalGraphic, initSky: initSky,
@@ -559,5 +733,7 @@
     updateClockUI: updateClockUI, setSyncBadge: setSyncBadge,
     mountAdminChrome: mountAdminChrome, navigateWithWalkthrough: navigateWithWalkthrough,
     toast: toast, compressImage: compressImage,
+    setBtnLoading: setBtnLoading, initGlideTabs: initGlideTabs,
+    searchExpandHtml: searchExpandHtml, bindSearchExpand: bindSearchExpand, uiIcon: uiIcon,
   };
 })(window);

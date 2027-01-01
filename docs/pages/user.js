@@ -1,4 +1,4 @@
-/* User / Staff & Teacher Portal Script (user.html) — Complete 8-Section Teacher Workspace */
+/* User / Staff & Teacher Portal Script (user.html) — Refined Workspace, Instant Optimistic Sync, Gliding Tabs & Expanding Search */
 (function () {
   'use strict';
 
@@ -16,21 +16,31 @@
   var diaryCls = '';
   var stuSearch = '';
   var stuFilterCls = '';
-  var sylCls = '1';
-  var sylSubj = 'Hindi';
   var myCalYear = new Date().getFullYear();
   var myCalMonth = new Date().getMonth();
   var popupDismissedThisSession = false;
+  var busyActions = {};
 
   function cacheNow() {
-    try { localStorage.setItem('hk_school_cache_v2', JSON.stringify(db)); } catch (e) {}
+    if (HK_DB.setCachedDB) HK_DB.setCachedDB(db, true);
+    else { try { localStorage.setItem('hk_school_cache_v2', JSON.stringify(db)); } catch (e) {} }
   }
 
-  function saveSlices(slices, msg) {
+  function saveSlices(slices, msg, btn, loadingTxt) {
     cacheNow();
-    return HK_DB.patchSlices(slices).then(function (status) {
+    if (btn) HK.setBtnLoading(btn, true, loadingTxt || 'Saving…');
+    return HK_DB.patchSlices(slices, db).then(function (status) {
+      if (btn) HK.setBtnLoading(btn, false);
       if (status === 'live') { if (msg) HK.toast(msg, 'ok'); }
       else HK.toast('Could not save right now. Check connection.', 'err');
+      return status;
+    });
+  }
+
+  function saveAttPath(pathParts, val) {
+    cacheNow();
+    return HK_DB.putPath(pathParts, val, db).then(function (status) {
+      if (status !== 'live') HK.toast('Could not save attendance. Check connection.', 'err');
       return status;
     });
   }
@@ -76,11 +86,6 @@
     return assigned.length ? assigned : HK_DB.CLASSES.slice();
   }
 
-  function hasSpecificClass() {
-    var rec = getMyRecord();
-    return !!(rec && rec.classes && parseAssignedClasses(rec.classes).length);
-  }
-
   function myClassBadgeText() {
     var rec = getMyRecord();
     if (session && session.role === 'teacher') {
@@ -122,19 +127,26 @@
     return '';
   }
 
-  function markSelfAttOnce(status) {
+  function selfAttPath(date) {
+    if (session.role === 'teacher') return ['att', date, 'teachers', session.id];
+    if (session.role === 'driver') return ['att', date, 'drivers', session.id];
+    return ['att', date, 'custom', session.roleId, session.id];
+  }
+
+  function markSelfAttOnce(status, btn) {
+    if (busyActions.selfAtt) return Promise.resolve();
     var today = HK.todayISO();
     var lv = HK.getApprovedLeave(db, session.id, today);
     if (lv) { HK.toast('You are on approved leave today.', 'err'); return Promise.resolve(); }
     if (getSelfAtt(today)) { HK.toast('Attendance already marked for today.', 'err'); return Promise.resolve(); }
 
     var st = HK.getClockState(db.settings);
-    // Strict cutoff rule: cannot mark full Present after Half-Day cutoff!
     if (st.curMin > st.cutoffMin && status === 'P') {
       status = 'H';
-      HK.toast('Half-Day cutoff passed — marked Half Day (H).', 'ok');
+      HK.toast('Half-day cutoff passed — marked Half Day (H).', 'ok');
     }
 
+    busyActions.selfAtt = true;
     var day = ensureDay(today);
     if (session.role === 'teacher') day.teachers[session.id] = status;
     else if (session.role === 'driver') day.drivers[session.id] = status;
@@ -143,17 +155,27 @@
       day.custom[session.roleId][session.id] = status;
     }
     if (!db.stamps[today]) db.stamps[today] = {};
-    db.stamps[today][session.id] = { at: st.timeStr, late: status === 'H', by: 'self' };
+    var stampObj = { at: st.timeStr, late: status === 'H', by: 'self' };
+    db.stamps[today][session.id] = stampObj;
 
-    return saveSlices({ att: db.att, stamps: db.stamps },
-      'Marked: ' + (status === 'P' ? 'Present' : status === 'H' ? 'Half Day' : 'Absent') + ' (Locked for today)'
-    ).then(function () {
-      HK.playSuccess();
+    // Instant optimistic UI update + pulse on button while saving in background
+    if (btn) HK.setBtnLoading(btn, true, 'Saving…');
+    cacheNow();
+    HK.playSuccess();
+    var label = status === 'P' ? 'Present' : status === 'H' ? 'Half Day' : 'Absent';
+
+    return Promise.all([
+      HK_DB.putPath(selfAttPath(today), status, db),
+      HK_DB.putPath(['stamps', today, session.id], stampObj, db),
+    ]).then(function (results) {
+      busyActions.selfAtt = false;
+      if (results[0] === 'live') HK.toast('Marked ' + label + ' — locked for today.', 'ok');
+      else HK.toast('Saved locally. Please check your connection.', 'err');
       render();
     });
   }
 
-  /* ── Gorgeous First-Login Daily Attendance Notification Popup ── */
+  /* ── Clean First-Login Daily Attendance Check-In Dialog ── */
   function maybeShowFirstLoginPopup() {
     if (!session || popupDismissedThisSession) return;
     var mr = document.getElementById('user-modal-root');
@@ -167,40 +189,44 @@
 
     var isHalfWindow = st.curMin > st.cutoffMin;
     var markCode = isHalfWindow ? 'H' : 'P';
+    var rec = getMyRecord();
+    var nm = (rec && rec.name) || session.name;
 
     mr.innerHTML =
       '<div class="modal-backdrop">' +
-        '<div class="att-popup-card">' +
-          '<div class="att-popup-ribbon">✨ Daily Check-In</div>' +
-          '<div class="att-popup-crest">' + HK.logoSVG({ compact: true }) + '</div>' +
-          '<h2 class="font-display" style="margin:0;font-size:25px;line-height:1.15;">' + st.greeting + ',<br/>' + HK.esc(session.name) + '</h2>' +
-          '<div style="margin-top:4px;font-size:12.5px;font-weight:700;color:#1d4ed8;">' + HK.esc(myClassBadgeText()) + '</div>' +
-          '<div class="att-popup-time">' + HK.fmtDayLabel(today) + ' · ' + st.timeStr + '</div>' +
-          '<p style="margin:0 0 18px;font-size:13.5px;color:#475569;line-height:1.5;">' +
+        '<div class="t-popup-card">' +
+          '<div style="width:58px;height:58px;margin:0 auto 14px;border-radius:16px;background:#f8fafc;border:1px solid rgba(7,39,84,0.12);padding:6px;display:flex;align-items:center;justify-content:center;">' +
+            HK.logoSVG({ compact: true }) +
+          '</div>' +
+          '<div style="font-size:12px;font-weight:600;color:#64748b;margin-bottom:4px;" class="tabular-nums">' + HK.fmtDayLabel(today) + ' · ' + st.timeStr + '</div>' +
+          '<h2 class="font-display" style="margin:0;font-size:24px;line-height:1.18;color:#072754;">' + st.greeting + ', ' + HK.esc(nm) + '</h2>' +
+          '<div style="margin-top:4px;font-size:13px;font-weight:600;color:#1d4ed8;">' + HK.esc(myClassBadgeText()) + '</div>' +
+          '<p style="margin:14px 0 20px;font-size:13.5px;color:#475569;line-height:1.52;">' +
             (isHalfWindow
-              ? 'It is past cutoff time (<strong>' + HK.esc(db.settings.cutoff || '09:15') + '</strong>). Only <strong>Half Day (H)</strong> can be marked now.'
-              : 'Tap below to mark your attendance for today. Once marked, it locks for the day.') +
+              ? 'It is past the ' + HK.esc(db.settings.cutoff || '09:15') + ' cutoff time. Only Half Day can be marked now.'
+              : 'Mark your attendance for today. Once recorded, it stays locked until tomorrow.') +
           '</p>' +
-          '<button type="button" id="pop-mark" class="btn ' + (isHalfWindow ? 'btn-gold' : 'btn-success') + '" style="width:100%;padding:13px;font-size:15px;">' +
-            (isHalfWindow ? '⏰ Mark Half Day (H)' : '✅ Mark Present (P)') +
+          '<button type="button" id="pop-mark" class="btn ' + (isHalfWindow ? 'btn-gold' : 'btn-success') + '" style="width:100%;padding:12px;font-size:14px;">' +
+            (isHalfWindow ? 'Mark Half Day' : 'Mark Present') +
           '</button>' +
           '<button type="button" id="pop-ignore" class="att-popup-ignore">Ignore it</button>' +
         '</div>' +
       '</div>';
 
-    document.getElementById('pop-mark').onclick = function () {
-      mr.innerHTML = '';
+    var pm = document.getElementById('pop-mark');
+    pm.onclick = function () {
+      if (busyActions.selfAtt) return;
       popupDismissedThisSession = true;
-      markSelfAttOnce(markCode);
+      markSelfAttOnce(markCode, pm).then(function () { mr.innerHTML = ''; });
     };
     document.getElementById('pop-ignore').onclick = function () {
       mr.innerHTML = '';
       popupDismissedThisSession = true;
-      HK.toast('Skipped — reminder will appear again on next login.');
+      HK.toast('Reminder skipped until next login.');
     };
   }
 
-  /* ── Helpers for Active Notices Square (5 days / expiresDate) & 1-day Personal Leave Approval ── */
+  /* ── Active Notices (5 days / expiresDate) & 1-day Personal Leave Approval ── */
   function getActiveHomeNotices() {
     var today = HK.todayISO();
     var nowMs = Date.now();
@@ -228,20 +254,20 @@
     });
   }
 
-  /* ── Lobby & Auth (existing design kept intact!) ── */
+  /* ── Lobby & Auth (Gliding Toggle Pills + Pulse Submit) ── */
   function renderLobby(root) {
     var roles = getRoles();
     if (selectedRole) return renderRoleAuth(root);
 
     root.innerHTML =
       '<div class="space-y-4">' +
-        '<section class="hero-banner glass-navy">' +
+        '<section class="t-hero">' +
           '<div style="min-width:0;flex:1 1 220px;">' +
-            '<div class="hb-kicker">Staff Classroom Doors</div>' +
-            '<h1 class="hb-title">Choose Your Portal Door</h1>' +
-            '<p class="hb-sub">Teachers, Drivers &amp; any new role added by Principal automatically appears here.</p>' +
+            '<div class="t-hero-meta">Staff Classroom Doors</div>' +
+            '<h1 class="t-hero-title">Choose Your Portal</h1>' +
+            '<p class="t-hero-sub">Teachers, drivers, and any added staff role appear here.</p>' +
           '</div>' +
-          '<a href="./home.html" class="btn btn-gold btn-sm">← Campus Home</a>' +
+          '<a href="./home.html" class="t-ghost-on-dark">' + HK.uiIcon('home', 15) + '<span>Campus Home</span></a>' +
         '</section>' +
         '<section class="role-doors-grid">' + roles.map(function (r, idx) {
           return '<div class="role-door-card glass-strong" data-ri="' + idx + '">' +
@@ -261,18 +287,19 @@
         }).join('') + '</section>' +
         '<section class="bus-showcase">' +
           '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">' +
-            '<div style="flex:1 1 200px;"><div style="font-size:11px;font-weight:800;letter-spacing:0.15em;text-transform:uppercase;color:#92400e;">School Transport</div><div class="font-display" style="font-size:20px;font-weight:700;margin-top:2px;">Safe Bus Fleet · ' + db.drivers.length + ' Driver' + (db.drivers.length === 1 ? '' : 's') + '</div></div>' +
+            '<div style="flex:1 1 200px;"><div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#92400e;">School Transport</div><div class="font-display" style="font-size:20px;font-weight:700;margin-top:2px;">Safe Bus Fleet · ' + db.drivers.length + ' Driver' + (db.drivers.length === 1 ? '' : 's') + '</div></div>' +
             '<div style="flex:1 1 260px;">' + HK.schoolBusSVG('H.K. HIND SCHOOL BUS') + '</div>' +
           '</div>' +
         '</section>' +
         '<div class="subtle-toggle-wrap">' +
-          '<div class="subtle-toggle">' +
-            '<button type="button" id="m-ex" class="' + (entryMode === 'existing' ? 'active' : '') + '">Existing Staff</button>' +
-            '<button type="button" id="m-nw" class="' + (entryMode === 'new' ? 'active' : '') + '">New Registration</button>' +
+          '<div class="tab-glide-bar light-pill round-pill" id="lobby-mode-tabs">' +
+            '<button type="button" id="m-ex" class="tab-glide-btn' + (entryMode === 'existing' ? ' active' : '') + '">Existing Staff</button>' +
+            '<button type="button" id="m-nw" class="tab-glide-btn' + (entryMode === 'new' ? ' active' : '') + '">New Registration</button>' +
           '</div>' +
         '</div>' +
       '</div>';
 
+    HK.initGlideTabs(document.getElementById('lobby-mode-tabs'), 'lobby-mode');
     root.querySelectorAll('[data-ri]').forEach(function (c) {
       c.onclick = function () { HK.playDoorChime(); selectedRole = roles[Number(c.getAttribute('data-ri'))]; render(); };
     });
@@ -286,16 +313,16 @@
       '<div class="container-narrow" style="padding:0;">' +
         '<div class="flex-row" style="justify-content:space-between;margin-bottom:14px;">' +
           '<button type="button" id="bk-dr" class="btn btn-ghost btn-sm">← Back to Role Doors</button>' +
-          '<div class="subtle-toggle">' +
-            '<button type="button" id="am-ex" class="' + (!isNew ? 'active' : '') + '">Existing</button>' +
-            '<button type="button" id="am-nw" class="' + (isNew ? 'active' : '') + '">New</button>' +
+          '<div class="tab-glide-bar light-pill round-pill" id="auth-mode-tabs">' +
+            '<button type="button" id="am-ex" class="tab-glide-btn' + (!isNew ? ' active' : '') + '">Existing</button>' +
+            '<button type="button" id="am-nw" class="tab-glide-btn' + (isNew ? ' active' : '') + '">New</button>' +
           '</div>' +
         '</div>' +
-        '<div class="panel glass-strong space-y-4">' +
+        '<div class="t-panel space-y-4">' +
           '<div style="text-align:center;">' +
-            (r.kind === 'driver' ? HK.schoolBusSVG('DRIVER LOGIN') : '<div style="font-size:40px;">' + r.icon + '</div>') +
-            '<h2 class="font-display" style="margin:6px 0 3px;font-size:24px;">' + HK.esc(r.name) + ' — ' + (isNew ? 'New Registration' : 'Sign In') + '</h2>' +
-            '<p style="margin:0;font-size:13px;opacity:0.78;">' + (isNew ? 'Register once — Principal Admin sees your profile immediately!' : 'Enter your Login ID & PIN.') + '</p>' +
+            (r.kind === 'driver' ? HK.schoolBusSVG('DRIVER LOGIN') : '<div style="font-size:36px;">' + r.icon + '</div>') +
+            '<h2 class="font-display" style="margin:8px 0 3px;font-size:24px;">' + HK.esc(r.name) + ' — ' + (isNew ? 'New Registration' : 'Sign In') + '</h2>' +
+            '<p style="margin:0;font-size:13px;opacity:0.74;">' + (isNew ? 'Register once — Principal office receives your profile immediately.' : 'Enter your Login ID and PIN to continue.') + '</p>' +
           '</div>' +
           '<form id="ra-form" class="space-y-3">' +
             (isNew ? '<div class="form-grid"><div class="field"><label>Full Name</label><input id="ua-nm" class="input" required placeholder="Your full name"/></div><div class="field"><label>Phone</label><input id="ua-ph" class="input" placeholder="10-digit mobile"/></div></div>' +
@@ -307,17 +334,20 @@
               '<div class="field"><label>PIN</label><input id="ua-pin" type="password" class="input" required placeholder="4+ digits"/></div>' +
             '</div>' +
             '<div id="ua-err" class="hidden" style="padding:9px 12px;border-radius:10px;background:#ffe4e6;color:#9f1239;font-size:12px;font-weight:700;"></div>' +
-            '<button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">' + (isNew ? 'Register & Enter →' : 'Sign In →') + '</button>' +
+            '<button type="submit" id="ra-submit" class="btn btn-primary" style="width:100%;padding:12px;">' + (isNew ? 'Register & Enter →' : 'Sign In →') + '</button>' +
           '</form>' +
         '</div>' +
       '</div>';
 
+    HK.initGlideTabs(document.getElementById('auth-mode-tabs'), 'auth-mode');
     document.getElementById('bk-dr').onclick = function () { selectedRole = null; render(); };
     document.getElementById('am-ex').onclick = function () { entryMode = 'existing'; render(); };
     document.getElementById('am-nw').onclick = function () { entryMode = 'new'; render(); };
     document.getElementById('ra-form').onsubmit = function (e) {
       e.preventDefault();
+      if (busyActions.roleAuth) return;
       var err = document.getElementById('ua-err'); err.classList.add('hidden');
+      var btn = document.getElementById('ra-submit');
       var uidC = document.getElementById('ua-id').value.trim().toUpperCase(), pinC = document.getElementById('ua-pin').value.trim();
 
       if (isNew) {
@@ -330,9 +360,17 @@
         else { db.customStaff.push({ id: id, roleId: r.roleId, name: nm, phone: ph, duty: ex1, active: true }); slices.customStaff = db.customStaff; }
         db.auth.staff[id] = { id: uidC, pin: pinC, roleKey: r.kind === 'custom' ? r.roleId : r.kind };
         slices.auth = db.auth;
+        busyActions.roleAuth = true;
+        HK.setBtnLoading(btn, true, 'Registering…');
         cacheNow();
-        HK_DB.patchSlices(slices).then(function (st) {
-          if (st !== 'live') { err.textContent = 'Could not register right now. Check connection.'; err.classList.remove('hidden'); return; }
+        HK_DB.patchSlices(slices, db).then(function (st) {
+          busyActions.roleAuth = false;
+          if (st !== 'live') {
+            HK.setBtnLoading(btn, false);
+            err.textContent = 'Could not register right now. Check connection.';
+            err.classList.remove('hidden');
+            return;
+          }
           session = r.kind === 'custom' ? { role: 'custom', roleId: r.roleId, roleName: r.name, id: id, staffId: uidC, name: nm } : { role: r.kind, id: id, staffId: uidC, name: nm };
           popupDismissedThisSession = false;
           HK.saveSession(session, true); HK.playSuccess(); HK.toast('Registered successfully!', 'ok');
@@ -351,9 +389,15 @@
         : r.kind === 'driver' ? db.drivers.find(function (d) { return d.id === mId; })
         : db.customStaff.find(function (c) { return c.id === mId && c.roleId === r.roleId; });
       if (!rec) { err.textContent = 'This ID does not belong to ' + r.name + '.'; err.classList.remove('hidden'); return; }
+      busyActions.roleAuth = true;
+      HK.setBtnLoading(btn, true, 'Signing in…');
       session = r.kind === 'custom' ? { role: 'custom', roleId: r.roleId, roleName: r.name, id: rec.id, staffId: uidC, name: rec.name } : { role: r.kind, id: rec.id, staffId: uidC, name: rec.name };
       popupDismissedThisSession = false;
-      HK.saveSession(session, true); HK.playSuccess(); render(); maybeShowFirstLoginPopup();
+      HK.saveSession(session, true); HK.playSuccess();
+      setTimeout(function () {
+        busyActions.roleAuth = false;
+        render(); maybeShowFirstLoginPopup();
+      }, 120);
     };
   }
 
@@ -361,7 +405,7 @@
   function dateStepperHtml(idPrefix, val) {
     return '<div class="date-stepper">' +
       '<button type="button" class="date-step-btn" id="' + idPrefix + '-prev" aria-label="Previous day">‹</button>' +
-      '<input id="' + idPrefix + '-input" type="date" class="input" value="' + HK.esc(val) + '"/>' +
+      '<input id="' + idPrefix + '-input" type="date" class="input tabular-nums" value="' + HK.esc(val) + '"/>' +
       '<button type="button" class="date-step-btn" id="' + idPrefix + '-next" aria-label="Next day">›</button>' +
     '</div>';
   }
@@ -374,7 +418,7 @@
     if (i) i.onchange = function () { onChange(this.value || HK.todayISO()); };
   }
 
-  /* ── Main Dashboard Shell + Square Status Cards ── */
+  /* ── Main Dashboard Shell (Refined Non-AI Craftsmanship) ── */
   function renderDashboard(root) {
     var perms = currentPerms(), st = HK.getClockState(db.settings);
     var today = HK.todayISO();
@@ -388,67 +432,77 @@
     var stamp = (db.stamps[today] && db.stamps[today][session.id]) || null;
     var isHalfWindow = st.curMin > st.cutoffMin;
 
-    // 1. Attendance Status Square Card
+    // 1. Today's Attendance Status Card
     var attSquareHtml = '';
     if (todayLeave) {
       attSquareHtml =
-        '<div class="teacher-square is-leave">' +
-          '<div><div class="sq-kicker">Today · ' + HK.fmtDate(today) + '</div><div class="sq-title">You are on leave</div><p class="sq-sub">' + HK.fmtDate(todayLeave.from) + ' → ' + HK.fmtDate(todayLeave.to) + (todayLeave.reason ? ' · ' + HK.esc(todayLeave.reason) : '') + '</p></div>' +
-          '<span class="chip chip-blue" style="align-self:flex-start;">Leave (L) · Attendance Locked</span>' +
+        '<div class="t-status-card state-L">' +
+          '<div><div class="t-card-meta">Today · ' + HK.fmtDate(today) + '</div>' +
+          '<h2 class="t-card-title">You are on leave</h2>' +
+          '<p class="t-card-body">' + HK.fmtDate(todayLeave.from) + ' to ' + HK.fmtDate(todayLeave.to) + (todayLeave.reason ? ' — ' + HK.esc(todayLeave.reason) : '') + '</p></div>' +
+          '<div class="t-lock-note">' + HK.uiIcon('lock', 14) + '<span>Attendance locked for leave period</span></div>' +
         '</div>';
     } else if (todayStatus && todayStatus !== 'L') {
       var stWord = todayStatus === 'P' ? 'Present' : todayStatus === 'H' ? 'Half Day' : 'Absent';
       attSquareHtml =
-        '<div class="teacher-square is-marked-' + todayStatus + '">' +
-          '<div><div class="sq-kicker">Today · ' + HK.fmtDate(today) + '</div><div class="sq-title">✓ ' + stWord + '</div><p class="sq-sub">' + (stamp ? 'Marked at ' + HK.esc(stamp.at) : 'Attendance recorded') + ' · Locked for today.</p></div>' +
-          '<span class="chip ' + (todayStatus === 'P' ? 'chip-green' : todayStatus === 'H' ? 'chip-amber' : 'chip-red') + '" style="align-self:flex-start;">🔒 Cannot be changed</span>' +
+        '<div class="t-status-card state-' + todayStatus + '">' +
+          '<div><div class="t-card-meta">Today · ' + HK.fmtDate(today) + '</div>' +
+          '<h2 class="t-card-title">' + stWord + '</h2>' +
+          '<p class="t-card-body">' + (stamp ? 'Recorded at ' + HK.esc(stamp.at) : 'Attendance recorded for today.') + '</p></div>' +
+          '<div class="t-lock-note">' + HK.uiIcon('lock', 14) + '<span>Locked for today</span></div>' +
         '</div>';
     } else {
       attSquareHtml =
-        '<div class="teacher-square glass-strong" style="--sq-accent:' + (isHalfWindow ? '#d97706' : '#059669') + ';">' +
-          '<div><div class="sq-kicker">Today · ' + HK.fmtDate(today) + '</div><div class="sq-title">Mark Your Attendance</div><p class="sq-sub">' + (isHalfWindow ? 'Past cutoff (' + HK.esc(db.settings.cutoff || '09:15') + ') — Half Day or Absent only.' : 'Choose your attendance status. Locks once marked.') + '</p></div>' +
+        '<div class="t-status-card">' +
+          '<div><div class="t-card-meta">Today · ' + HK.fmtDate(today) + '</div>' +
+          '<h2 class="t-card-title">Daily Attendance</h2>' +
+          '<p class="t-card-body">' + (isHalfWindow ? 'Past ' + HK.esc(db.settings.cutoff || '09:15') + ' cutoff — mark Half Day or Absent.' : 'Mark your presence for today. Locks after marking.') + '</p></div>' +
           '<div class="flex-row">' +
             (isHalfWindow
-              ? '<button type="button" class="btn btn-gold btn-sm" data-sq-att="H">Half Day (H)</button>'
-              : '<button type="button" class="btn btn-success btn-sm" data-sq-att="P">✓ Present (P)</button>') +
-            '<button type="button" class="btn btn-danger btn-sm" data-sq-att="A">Absent (A)</button>' +
+              ? '<button type="button" class="btn btn-gold btn-sm" data-sq-att="H">Half Day</button>'
+              : '<button type="button" class="btn btn-success btn-sm" data-sq-att="P">Present</button>') +
+            '<button type="button" class="btn btn-danger btn-sm" data-sq-att="A">Absent</button>' +
           '</div>' +
         '</div>';
     }
 
-    // 2. Personal Leave-Approved Alert Square (shows 1 day ONLY to this teacher!)
+    // 2. Personal Leave-Approved Alert (only visible to this teacher for 24h)
     var lvAlert = getOneDayApprovedLeaveAlert();
     var lvAlertSquare = lvAlert
-      ? '<div class="teacher-square is-leave-alert">' +
-          '<div><div class="sq-kicker">🎉 Personal Update · Today</div><div class="sq-title">Leave Approved!</div><p class="sq-sub">' + HK.fmtDate(lvAlert.from) + ' → ' + HK.fmtDate(lvAlert.to) + ' approved by Principal. Attendance marked Leave.</p></div>' +
-          '<button type="button" class="btn btn-success btn-sm" style="align-self:flex-start;" id="go-lv-tab">View Leave History →</button>' +
+      ? '<div class="t-status-card state-lv-ok">' +
+          '<div><div class="t-card-meta">Personal Update · Today</div>' +
+          '<h2 class="t-card-title">Leave Approved</h2>' +
+          '<p class="t-card-body">' + HK.fmtDate(lvAlert.from) + ' to ' + HK.fmtDate(lvAlert.to) + ' approved by Principal. Attendance updated to Leave.</p></div>' +
+          '<button type="button" class="t-link-btn" style="color:#15803d;" id="go-lv-tab">View leave history →</button>' +
         '</div>'
       : '';
 
-    // 3. Active Recent Notice Square (5 days / expiresDate — hidden if none active!)
+    // 3. Active Public Notice Card (hidden when none active)
     var activeNotices = getActiveHomeNotices();
     var noticeSquare = activeNotices.length
-      ? '<div class="teacher-square is-notice">' +
-          '<div><div class="sq-kicker">📢 School Notice</div><div class="sq-title" style="font-size:18px;">' + HK.esc(activeNotices[0].title) + '</div><p class="sq-sub break-words">' + HK.esc(activeNotices[0].body) + '</p></div>' +
-          '<button type="button" class="btn btn-primary btn-sm" style="align-self:flex-start;" id="go-nt-tab">Open Notices →</button>' +
+      ? '<div class="t-status-card state-notice">' +
+          '<div><div class="t-card-meta">Notice · ' + HK.fmtDate(activeNotices[0].date) + '</div>' +
+          '<h2 class="t-card-title" style="font-size:18px;">' + HK.esc(activeNotices[0].title) + '</h2>' +
+          '<p class="t-card-body break-words">' + HK.esc(activeNotices[0].body) + '</p></div>' +
+          '<button type="button" class="t-link-btn" id="go-nt-tab">Open notices →</button>' +
         '</div>'
       : '';
 
-    // Build all 8 clean tabs for Teachers (and matching subset for Drivers/Custom)
-    var tabs = [{ id: 'self', label: '✅ My Attendance' }];
-    if (perms.canMarkStudents) tabs.push({ id: 'class_att', label: '🎒 Class Attendance' });
-    if (perms.canUploadDiary) tabs.push({ id: 'diary', label: '📔 Class Diary' });
-    tabs.push({ id: 'notices', label: '📢 Notices' });
-    tabs.push({ id: 'leave', label: '🗓️ Leave' });
-    tabs.push({ id: 'calendar', label: '📅 Calendar' });
-    if (session.role === 'teacher' || perms.canMarkStudents) tabs.push({ id: 'students', label: '👧 Students' });
-    tabs.push({ id: 'settings', label: '⚙️ Settings' });
+    // All 8 tabs with crisp monoline icons (no emoji scatter)
+    var tabs = [{ id: 'self', label: 'My Attendance', ic: 'calendar' }];
+    if (perms.canMarkStudents) tabs.push({ id: 'class_att', label: 'Class Attendance', ic: 'check' });
+    if (perms.canUploadDiary) tabs.push({ id: 'diary', label: 'Class Diary', ic: 'book' });
+    tabs.push({ id: 'notices', label: 'Notices', ic: 'bell' });
+    tabs.push({ id: 'leave', label: 'Leave', ic: 'clock' });
+    tabs.push({ id: 'calendar', label: 'Calendar', ic: 'calendar' });
+    if (session.role === 'teacher' || perms.canMarkStudents) tabs.push({ id: 'students', label: 'Students', ic: 'users' });
+    tabs.push({ id: 'settings', label: 'Settings', ic: 'sliders' });
     if (!tabs.some(function (t) { return t.id === userTab; })) userTab = 'self';
 
     var driverRec = session.role === 'driver' ? db.drivers.find(function (d) { return d.id === session.id; }) : null;
     var driverCard = driverRec ? '<section class="bus-showcase">' +
       '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">' +
-        '<div style="flex:1 1 200px;"><div style="font-size:11px;font-weight:800;letter-spacing:0.15em;text-transform:uppercase;color:#92400e;">Assigned School Bus</div>' +
+        '<div style="flex:1 1 200px;"><div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#92400e;">Assigned School Bus</div>' +
         '<h2 class="font-display" style="margin:3px 0 4px;font-size:22px;">' + HK.esc(driverRec.vehicle || 'School Bus') + '</h2>' +
         '<p style="margin:0;font-size:13px;color:#78350f;">Route: <strong>' + HK.esc(driverRec.route || 'Not assigned') + '</strong></p></div>' +
         '<div style="flex:1 1 260px;">' + HK.schoolBusSVG(driverRec.vehicle || driverRec.route || 'SCHOOL BUS') + '</div>' +
@@ -459,27 +513,33 @@
 
     root.innerHTML =
       '<div class="space-y-4">' +
-        '<section class="hero-banner glass-navy">' +
-          '<div style="min-width:0;flex:1 1 220px;">' +
-            '<div class="hb-kicker">' + HK.fmtDayLabel(today) + ' · ' + HK.esc(myClassBadgeText()) + '</div>' +
-            '<h1 class="hb-title">' + st.greeting + ', ' + HK.esc(displayName) + '</h1>' +
-            '<p class="hb-sub">ID: ' + HK.esc(session.staffId) + (rec && rec.subject ? ' · ' + HK.esc(rec.subject) : '') + '</p>' +
+        '<section class="t-hero">' +
+          '<div style="min-width:0;flex:1 1 240px;">' +
+            '<div class="t-hero-meta">' + HK.fmtDayLabel(today) + ' · ' + HK.esc(myClassBadgeText()) + '</div>' +
+            '<h1 class="t-hero-title">' + st.greeting + ', ' + HK.esc(displayName) + '</h1>' +
+            '<p class="t-hero-sub">ID ' + HK.esc(session.staffId) + (rec && rec.subject ? ' · ' + HK.esc(rec.subject) : '') + '</p>' +
           '</div>' +
-          '<div class="flex-row"><a href="./home.html" class="btn btn-ghost btn-sm">🏫 Home</a><button type="button" id="u-out" class="btn btn-danger btn-sm">Logout</button></div>' +
+          '<div class="t-hero-actions">' +
+            '<a href="./home.html" class="t-ghost-on-dark">' + HK.uiIcon('home', 14) + '<span>Home</span></a>' +
+            '<button type="button" id="u-out" class="t-logout-btn">' + HK.uiIcon('logout', 14) + '<span>Sign Out</span></button>' +
+          '</div>' +
         '</section>' +
-        '<section class="teacher-squares-grid">' + attSquareHtml + lvAlertSquare + noticeSquare + '</section>' +
+        '<section class="t-status-grid">' + attSquareHtml + lvAlertSquare + noticeSquare + '</section>' +
         driverCard +
-        '<nav class="tabs-bar">' + tabs.map(function (t) {
-          return '<button type="button" class="tab-btn' + (userTab === t.id ? ' active' : '') + '" data-ut="' + t.id + '">' + t.label + '</button>';
+        '<nav class="tab-glide-bar full-row" id="teacher-main-tabs">' + tabs.map(function (t) {
+          return '<button type="button" class="tab-glide-btn' + (userTab === t.id ? ' active' : '') + '" data-ut="' + t.id + '">' +
+            HK.uiIcon(t.ic, 14) + '<span>' + t.label + '</span></button>';
         }).join('') + '</nav>' +
         '<div id="u-panel"></div>' +
       '</div>';
+
+    HK.initGlideTabs(document.getElementById('teacher-main-tabs'), 'teacher-tabs');
 
     document.getElementById('u-out').onclick = function () {
       HK.clearSession(); session = null; selectedRole = null; popupDismissedThisSession = false; render();
     };
     root.querySelectorAll('[data-sq-att]').forEach(function (b) {
-      b.onclick = function () { markSelfAttOnce(b.getAttribute('data-sq-att')); };
+      b.onclick = function () { markSelfAttOnce(b.getAttribute('data-sq-att'), b); };
     });
     var glv = document.getElementById('go-lv-tab'); if (glv) glv.onclick = function () { userTab = 'leave'; render(); };
     var gnt = document.getElementById('go-nt-tab'); if (gnt) gnt.onclick = function () { userTab = 'notices'; render(); };
@@ -498,7 +558,7 @@
     else if (userTab === 'settings') renderSettings(p);
   }
 
-  /* ── 1. My Attendance (Full Month-wise Calendar) ── */
+  /* ── 1. My Attendance (Clean Month Calendar + Tabular Summary Strip) ── */
   function renderMyAttendanceCalendar(p) {
     var firstDay = new Date(myCalYear, myCalMonth, 1).getDay();
     var totalDays = new Date(myCalYear, myCalMonth + 1, 0).getDate();
@@ -520,24 +580,24 @@
       else if (val === 'H') { cls = 'H'; tag = 'H'; counts.H++; }
       else if (val === 'A') { cls = 'A'; tag = 'A'; counts.A++; }
       else if (isSun) { cls = 'sun'; tag = 'S'; }
-      cells.push('<div class="att-cal-cell ' + cls + '" title="' + HK.fmtDate(iso) + '"><span>' + d + '</span>' + (tag ? '<span style="font-size:8.5px;opacity:0.9;">' + tag + '</span>' : '') + '</div>');
+      cells.push('<div class="att-cal-cell ' + cls + '" title="' + HK.fmtDate(iso) + '"><span class="tabular-nums">' + d + '</span>' + (tag ? '<span style="font-size:8.5px;opacity:0.9;">' + tag + '</span>' : '') + '</div>');
     }
 
     p.innerHTML =
-      '<section class="panel glass-strong space-y-4">' +
-        '<div class="panel-head">' +
-          '<h2 class="panel-title">My Attendance Calendar</h2>' +
+      '<section class="t-panel space-y-4">' +
+        '<div class="panel-head" style="margin-bottom:0;">' +
+          '<h2 class="panel-title">My Attendance</h2>' +
           '<div style="display:flex;align-items:center;gap:8px;">' +
-            '<button type="button" id="mc-prev" class="date-step-btn">‹</button>' +
-            '<strong class="font-display" style="font-size:17px;min-width:130px;text-align:center;">' + HK.MONS_FULL[myCalMonth] + ' ' + myCalYear + '</strong>' +
-            '<button type="button" id="mc-next" class="date-step-btn">›</button>' +
+            '<button type="button" id="mc-prev" class="date-step-btn" aria-label="Previous month">‹</button>' +
+            '<strong class="font-display" style="font-size:17px;min-width:136px;text-align:center;">' + HK.MONS_FULL[myCalMonth] + ' ' + myCalYear + '</strong>' +
+            '<button type="button" id="mc-next" class="date-step-btn" aria-label="Next month">›</button>' +
           '</div>' +
         '</div>' +
-        '<div class="kpi-grid">' +
-          '<div class="kpi-card"><div class="kpi-label">Present</div><div class="kpi-val" style="color:#059669;">' + counts.P + '</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Half Day</div><div class="kpi-val" style="color:#d97706;">' + counts.H + '</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Absent</div><div class="kpi-val" style="color:#e11d48;">' + counts.A + '</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Leave</div><div class="kpi-val" style="color:#6366f1;">' + counts.L + '</div></div>' +
+        '<div class="t-stat-strip">' +
+          '<div class="t-stat-cell"><div class="t-stat-num" style="color:#059669;">' + counts.P + '</div><div class="t-stat-lbl">Present</div></div>' +
+          '<div class="t-stat-cell"><div class="t-stat-num" style="color:#d97706;">' + counts.H + '</div><div class="t-stat-lbl">Half Day</div></div>' +
+          '<div class="t-stat-cell"><div class="t-stat-num" style="color:#e11d48;">' + counts.A + '</div><div class="t-stat-lbl">Absent</div></div>' +
+          '<div class="t-stat-cell"><div class="t-stat-num" style="color:#4f46e5;">' + counts.L + '</div><div class="t-stat-lbl">Leave</div></div>' +
         '</div>' +
         '<div>' +
           '<div class="att-cal-dow"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>' +
@@ -552,11 +612,11 @@
         '</div>' +
       '</section>';
 
-    document.getElementById('mc-prev').onclick = function () { myCalMonth--; if (myCalMonth < 0) { myCalMonth = 11; myCalYear--; } render(); };
-    document.getElementById('mc-next').onclick = function () { myCalMonth++; if (myCalMonth > 11) { myCalMonth = 0; myCalYear++; } render(); };
+    document.getElementById('mc-prev').onclick = function () { myCalMonth--; if (myCalMonth < 0) { myCalMonth = 11; myCalYear--; } renderMyAttendanceCalendar(p); };
+    document.getElementById('mc-next').onclick = function () { myCalMonth++; if (myCalMonth > 11) { myCalMonth = 0; myCalYear++; } renderMyAttendanceCalendar(p); };
   }
 
-  /* ── 2. Class Attendance (P / H / A / L per student + Date Stepper) ── */
+  /* ── 2. Class Attendance (INSTANT 0ms optimistic P / H / A / L, zero blink!) ── */
   function renderClassAtt(p) {
     var myClasses = getMyClasses();
     var day = ensureDay(attDate);
@@ -567,55 +627,75 @@
     var lCnt = sts.filter(function (s) { return day.students[s.id] === 'L'; }).length;
 
     p.innerHTML =
-      '<div class="space-y-4">' +
-        '<section class="chalkboard-frame">' +
-          '<div class="chalkboard-surface">' +
-            '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">' +
-              '<div><div style="font-size:11px;font-weight:800;letter-spacing:0.16em;text-transform:uppercase;color:#fde68a;">● Class Register</div>' +
-              '<h2 class="font-display" style="margin:2px 0 0;font-size:26px;color:#fff;">' + HK.clsLabel(attCls) + '</h2></div>' +
-              '<div class="flex-row">' +
-                dateStepperHtml('tc-att-dt', attDate) +
-                (myClasses.length > 1 ? '<select id="uc" class="select" style="width:auto;">' + myClasses.map(function (c) { return '<option value="' + c + '"' + (c === attCls ? ' selected' : '') + '>' + HK.clsLabel(c) + '</option>'; }).join('') + '</select>' : '') +
-                (sts.length ? '<button type="button" id="uall" class="btn btn-success btn-sm">All P</button>' : '') +
-              '</div>' +
-            '</div>' +
-            '<div class="chalk-class-stats">' +
-              '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#6ee7b7;">' + pCnt + '</div><div class="chalk-stat-lbl">Present</div></div>' +
-              '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#fcd34d;">' + hCnt + '</div><div class="chalk-stat-lbl">Half Day</div></div>' +
-              '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#fda4af;">' + aCnt + '</div><div class="chalk-stat-lbl">Absent</div></div>' +
-              '<div class="chalk-stat-box"><div class="chalk-stat-num" style="color:#c7d2fe;">' + lCnt + '</div><div class="chalk-stat-lbl">Leave</div></div>' +
-            '</div>' +
+      '<section class="t-panel space-y-4">' +
+        '<div class="panel-head" style="margin-bottom:0;">' +
+          '<div>' +
+            '<h2 class="panel-title">' + HK.clsLabel(attCls) + ' Register</h2>' +
+            '<div style="font-size:12.5px;opacity:0.72;margin-top:2px;">Tap P, H, A, or L — saves instantaneously</div>' +
           '</div>' +
-        '</section>' +
-        '<section class="panel glass-strong">' +
-          '<div class="table-wrap"><table class="data-table"><thead><tr><th>Student</th><th>Status (P / H / A / L)</th></tr></thead><tbody>' +
-            (sts.length ? sts.map(function (s) {
-              var cur = day.students[s.id] || '';
-              return '<tr><td><strong>' + HK.esc(s.name) + '</strong>' + (s.roll ? '<div style="font-size:11px;opacity:0.7;">Roll #' + HK.esc(s.roll) + '</div>' : '') + '</td>' +
-                '<td><div class="att-group">' + ['P', 'H', 'A', 'L'].map(function (cd) {
-                  return '<button type="button" class="att-btn' + (cur === cd ? ' active-' + cd : '') + '" data-si="' + HK.esc(s.id) + '" data-sv="' + cd + '">' + cd + '</button>';
-                }).join('') + '</div></td></tr>';
-            }).join('') : '<tr><td colspan="2" style="text-align:center;padding:22px;">No students in ' + HK.clsLabel(attCls) + ' yet. Add them from the <strong>Students</strong> tab!</td></tr>') +
-          '</tbody></table></div>' +
-        '</section>' +
-      '</div>';
+          '<div class="flex-row">' +
+            dateStepperHtml('tc-att-dt', attDate) +
+            (myClasses.length > 1 ? '<select id="uc" class="select" style="width:auto;">' + myClasses.map(function (c) { return '<option value="' + c + '"' + (c === attCls ? ' selected' : '') + '>' + HK.clsLabel(c) + '</option>'; }).join('') + '</select>' : '') +
+            (sts.length ? '<button type="button" id="uall" class="btn btn-success btn-sm">Mark All P</button>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="t-stat-strip">' +
+          '<div class="t-stat-cell"><div id="t-cnt-p" class="t-stat-num" style="color:#059669;">' + pCnt + '</div><div class="t-stat-lbl">Present</div></div>' +
+          '<div class="t-stat-cell"><div id="t-cnt-h" class="t-stat-num" style="color:#d97706;">' + hCnt + '</div><div class="t-stat-lbl">Half Day</div></div>' +
+          '<div class="t-stat-cell"><div id="t-cnt-a" class="t-stat-num" style="color:#e11d48;">' + aCnt + '</div><div class="t-stat-lbl">Absent</div></div>' +
+          '<div class="t-stat-cell"><div id="t-cnt-l" class="t-stat-num" style="color:#4f46e5;">' + lCnt + '</div><div class="t-stat-lbl">Leave</div></div>' +
+        '</div>' +
+        (sts.length ? '<div>' + sts.map(function (s) {
+          var cur = day.students[s.id] || '';
+          return '<div class="t-student-row">' +
+            '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:14.5px;" class="break-words">' + HK.esc(s.name) + '</div>' +
+            (s.roll ? '<div style="font-size:12px;opacity:0.66;">Roll ' + HK.esc(s.roll) + '</div>' : '') + '</div>' +
+            '<div class="att-group">' + ['P', 'H', 'A', 'L'].map(function (cd) {
+              return '<button type="button" class="att-btn' + (cur === cd ? ' active-' + cd : '') + '" data-si="' + HK.esc(s.id) + '" data-sv="' + cd + '">' + cd + '</button>';
+            }).join('') + '</div></div>';
+        }).join('') + '</div>' : '<div class="empty-state">No students in ' + HK.clsLabel(attCls) + ' yet. Add them from the Students tab.</div>') +
+      '</section>';
 
-    bindDateStepper('tc-att-dt', attDate, function (next) { attDate = next; render(); });
-    var cs = document.getElementById('uc'); if (cs) cs.onchange = function () { attCls = this.value; render(); };
+    function refreshCountsInPlace() {
+      var ep = document.getElementById('t-cnt-p'), eh = document.getElementById('t-cnt-h'), ea = document.getElementById('t-cnt-a'), el = document.getElementById('t-cnt-l');
+      if (ep) ep.textContent = sts.filter(function (s) { return day.students[s.id] === 'P'; }).length;
+      if (eh) eh.textContent = sts.filter(function (s) { return day.students[s.id] === 'H'; }).length;
+      if (ea) ea.textContent = sts.filter(function (s) { return day.students[s.id] === 'A'; }).length;
+      if (el) el.textContent = sts.filter(function (s) { return day.students[s.id] === 'L'; }).length;
+    }
+
+    bindDateStepper('tc-att-dt', attDate, function (next) { attDate = next; renderClassAtt(p); });
+    var cs = document.getElementById('uc'); if (cs) cs.onchange = function () { attCls = this.value; renderClassAtt(p); };
     var allBtn = document.getElementById('uall');
     if (allBtn) allBtn.onclick = function () {
+      if (busyActions.classAllP) return;
+      busyActions.classAllP = true;
       sts.forEach(function (s) { day.students[s.id] = 'P'; });
-      saveSlices({ att: db.att }, 'All students marked Present!').then(render);
+      p.querySelectorAll('[data-sv]').forEach(function (btn) {
+        btn.className = 'att-btn' + (btn.getAttribute('data-sv') === 'P' ? ' active-P' : '');
+      });
+      refreshCountsInPlace();
+      saveSlices({ att: db.att }, 'All students marked Present.', allBtn, 'Saving…').then(function () {
+        busyActions.classAllP = false;
+      });
     };
     p.querySelectorAll('[data-si]').forEach(function (b) {
       b.onclick = function () {
-        day.students[b.getAttribute('data-si')] = b.getAttribute('data-sv');
-        saveSlices({ att: db.att }, 'Saved!').then(render);
+        var sid = b.getAttribute('data-si'), val = b.getAttribute('data-sv');
+        day.students[sid] = val;
+        var grp = b.parentElement;
+        if (grp) {
+          grp.querySelectorAll('.att-btn').forEach(function (sib) {
+            sib.className = 'att-btn' + (sib === b ? ' active-' + val : '');
+          });
+        }
+        refreshCountsInPlace();
+        saveAttPath(['att', attDate, 'students', sid], val);
       };
     });
   }
 
-  /* ── 3. Class Diary (Assigned Class Only, Date Stepper, Click/Choose Photo, Share opens WhatsApp FIRST & auto-marks Done) ── */
+  /* ── 3. Class Diary (Share opens WhatsApp FIRST & auto-marks Done!) ── */
   function renderDiary(p) {
     var myClasses = getMyClasses();
     var map = (db.diaryPhotos[diaryDate] && db.diaryPhotos[diaryDate][diaryCls]) || {};
@@ -625,19 +705,22 @@
     var alreadyShared = !!(db.diarySent && db.diarySent[noteKey]);
 
     p.innerHTML =
-      '<section class="panel glass-strong space-y-4">' +
-        '<div class="panel-head">' +
-          '<div><h2 class="panel-title">' + HK.clsLabel(diaryCls) + ' Diary</h2><div style="font-size:12px;opacity:0.75;">' + (alreadyShared || list.length || savedNote ? '✓ Uploaded for ' + HK.fmtDate(diaryDate) : 'No diary uploaded yet for ' + HK.fmtDate(diaryDate)) + '</div></div>' +
+      '<section class="t-panel space-y-4">' +
+        '<div class="panel-head" style="margin-bottom:0;">' +
+          '<div>' +
+            '<h2 class="panel-title">' + HK.clsLabel(diaryCls) + ' Diary</h2>' +
+            '<div id="t-diary-status" style="font-size:12.5px;opacity:0.74;margin-top:2px;">' + (alreadyShared || list.length || savedNote ? 'Uploaded for ' + HK.fmtDate(diaryDate) : 'Not uploaded yet for ' + HK.fmtDate(diaryDate)) + '</div>' +
+          '</div>' +
           '<div class="flex-row">' +
             dateStepperHtml('tc-di-dt', diaryDate) +
             (myClasses.length > 1 ? '<select id="udc" class="select" style="width:auto;">' + myClasses.map(function (c) { return '<option value="' + c + '"' + (c === diaryCls ? ' selected' : '') + '>' + HK.clsLabel(c) + '</option>'; }).join('') + '</select>' : '') +
           '</div>' +
         '</div>' +
-        '<div class="field"><label>Homework / Class Diary Note</label><textarea id="udn" class="textarea" rows="4" placeholder="Write today\'s homework for ' + HK.clsLabel(diaryCls) + '...">' + HK.esc(savedNote) + '</textarea></div>' +
+        '<div class="field"><label>Homework Note</label><textarea id="udn" class="textarea" rows="4" placeholder="Write today\'s homework for ' + HK.clsLabel(diaryCls) + '...">' + HK.esc(savedNote) + '</textarea></div>' +
         '<div class="diary-actions">' +
-          '<label class="btn btn-ghost file-btn">📷 Click Photo<input id="udcam" type="file" accept="image/*" capture="environment"/></label>' +
-          '<label class="btn btn-gold file-btn">🖼️ Choose Photo<input id="udi" type="file" accept="image/*"/></label>' +
-          '<button type="button" id="ud-wa" class="btn btn-success">📲 Share to ' + HK.clsLabel(diaryCls) + ' Group</button>' +
+          '<label class="btn btn-ghost file-btn" id="udcam-lbl">' + HK.uiIcon('camera', 15) + '<span>Click Photo</span><input id="udcam" type="file" accept="image/*" capture="environment"/></label>' +
+          '<label class="btn btn-gold file-btn" id="udi-lbl">' + HK.uiIcon('image', 15) + '<span>Choose Photo</span><input id="udi" type="file" accept="image/*"/></label>' +
+          '<button type="button" id="ud-wa" class="btn btn-success">' + HK.uiIcon('share', 15) + '<span>Share to ' + HK.clsLabel(diaryCls) + ' Group</span></button>' +
         '</div>' +
         (list.length ? '<div class="photo-grid">' + list.map(function (ph) {
           return '<div class="photo-card"><img src="' + HK.esc(ph.dataUrl) + '" alt="' + HK.esc(ph.name) + '"/>' +
@@ -646,112 +729,136 @@
         }).join('') + '</div>' : '<div class="empty-state">No diary photos uploaded for ' + HK.clsLabel(diaryCls) + ' on ' + HK.fmtDate(diaryDate) + '.</div>') +
       '</section>';
 
-    bindDateStepper('tc-di-dt', diaryDate, function (next) { diaryDate = next; render(); });
-    var udc = document.getElementById('udc'); if (udc) udc.onchange = function () { diaryCls = this.value; render(); };
+    bindDateStepper('tc-di-dt', diaryDate, function (next) { diaryDate = next; renderDiary(p); });
+    var udc = document.getElementById('udc'); if (udc) udc.onchange = function () { diaryCls = this.value; renderDiary(p); };
 
-    function uploadFile(f) {
+    function uploadFile(f, lblEl) {
+      if (busyActions.diaryUp) return;
+      busyActions.diaryUp = true;
       var note = document.getElementById('udn').value.trim() || (HK.clsLabel(diaryCls) + ' Diary');
+      HK.setBtnLoading(lblEl, true, 'Uploading…');
       HK.compressImage(f).then(function (dataUrl) {
         var ph = { id: HK.uid('dp'), date: diaryDate, cls: diaryCls, name: note, dataUrl: dataUrl, createdAt: Date.now(), uploadedBy: session.name };
         return HK_DB.uploadDiaryPhoto(ph).then(function (st) {
+          busyActions.diaryUp = false;
+          HK.setBtnLoading(lblEl, false);
           if (st !== 'live') return HK.toast('Upload failed. Try again.', 'err');
           if (!db.diaryPhotos[diaryDate]) db.diaryPhotos[diaryDate] = {};
           if (!db.diaryPhotos[diaryDate][diaryCls]) db.diaryPhotos[diaryDate][diaryCls] = {};
           db.diaryPhotos[diaryDate][diaryCls][ph.id] = ph;
           db.diarySent[noteKey] = new Date().toISOString();
           db.diaryMeta[noteKey] = note;
-          saveSlices({ diarySent: db.diarySent, diaryMeta: db.diaryMeta }, 'Photo saved!').then(render);
+          saveSlices({ diarySent: db.diarySent, diaryMeta: db.diaryMeta }, 'Photo saved!').then(function () { renderDiary(p); });
         });
+      }).catch(function () {
+        busyActions.diaryUp = false;
+        HK.setBtnLoading(lblEl, false);
       });
     }
-    document.getElementById('udi').onchange = function () { if (this.files && this.files[0]) uploadFile(this.files[0]); };
-    document.getElementById('udcam').onchange = function () { if (this.files && this.files[0]) uploadFile(this.files[0]); };
+    document.getElementById('udi').onchange = function () { if (this.files && this.files[0]) uploadFile(this.files[0], document.getElementById('udi-lbl')); };
+    document.getElementById('udcam').onchange = function () { if (this.files && this.files[0]) uploadFile(this.files[0], document.getElementById('udcam-lbl')); };
 
-    // Share opens WhatsApp FIRST immediately, then silently marks diary Done!
+    // Share opens WhatsApp FIRST synchronously, then auto-marks Done
     document.getElementById('ud-wa').onclick = function () {
       var noteVal = document.getElementById('udn').value.trim();
-      var msg = '*H.K. Hind Public School*\n📚 *' + HK.clsLabel(diaryCls) + ' Diary* (' + HK.fmtDate(diaryDate) + ')\n\n' +
+      var msg = '*H.K. Hind Public School*\n' + HK.clsLabel(diaryCls) + ' Diary (' + HK.fmtDate(diaryDate) + ')\n\n' +
         (noteVal || (list.length ? 'Please check the attached class diary photo.' : 'Today\'s class diary update.'));
 
-      // Open WhatsApp FIRST
       window.open(HK.whatsappUrl('', msg), '_blank', 'noopener');
 
-      // Then mark Done automatically
       db.diarySent[noteKey] = new Date().toISOString();
       if (noteVal) db.diaryMeta[noteKey] = noteVal;
-      saveSlices({ diarySent: db.diarySent, diaryMeta: db.diaryMeta }).then(render);
+      var stEl = document.getElementById('t-diary-status');
+      if (stEl) stEl.textContent = 'Uploaded for ' + HK.fmtDate(diaryDate);
+      saveSlices({ diarySent: db.diarySent, diaryMeta: db.diaryMeta });
     };
 
     p.querySelectorAll('[data-del-dp]').forEach(function (b) {
       b.onclick = function () {
         var pid = b.getAttribute('data-del-dp');
+        if (busyActions['dp_' + pid]) return;
+        busyActions['dp_' + pid] = true;
+        HK.setBtnLoading(b, true, '…');
         HK_DB.deleteDiaryPhoto(diaryDate, diaryCls, pid).then(function (st) {
+          busyActions['dp_' + pid] = false;
           if (st === 'live') {
             if (db.diaryPhotos[diaryDate] && db.diaryPhotos[diaryDate][diaryCls]) delete db.diaryPhotos[diaryDate][diaryCls][pid];
-            cacheNow(); HK.toast('Deleted', 'ok'); render();
-          }
+            cacheNow(); HK.toast('Deleted', 'ok'); renderDiary(p);
+          } else HK.setBtnLoading(b, false);
         });
       };
     });
   }
 
-  /* ── 4. Notices (All School Notices + Personal Leave Approvals) ── */
+  /* ── 4. Notices (Clean Hairline List — All School Notices + Personal Leave Approvals) ── */
   function renderNotices(p) {
     var visible = getMyVisibleNotices();
     p.innerHTML =
-      '<section class="panel glass-strong space-y-3">' +
+      '<section class="t-panel space-y-3">' +
         '<h2 class="panel-title">Notices &amp; Updates (' + visible.length + ')</h2>' +
-        (visible.length ? visible.map(function (n) {
+        (visible.length ? '<div>' + visible.map(function (n) {
           var isMine = !!n.targetUserId;
-          return '<div class="person-card" style="' + (isMine ? 'border:1.5px solid #86efac;background:linear-gradient(155deg,#f0fdf4,#ffffff);color:#14532d;' : '') + '">' +
-            '<div class="flex-row" style="justify-content:space-between;">' +
-              '<span class="chip ' + (isMine ? 'chip-green' : 'chip-blue') + '">' + (isMine ? 'Personal · Leave' : HK.esc(n.kind || 'general')) + '</span>' +
-              '<small style="opacity:0.7;">' + HK.fmtDate(n.date) + '</small>' +
-            '</div>' +
-            '<strong style="font-size:15px;">' + HK.esc(n.title) + '</strong>' +
-            '<p style="margin:0;font-size:13.5px;line-height:1.45;" class="break-words">' + HK.esc(n.body) + '</p>' +
-          '</div>';
-        }).join('') : '<div class="empty-state">No notices right now.</div>') +
+          return '<article class="t-notice-row' + (isMine ? ' personal' : '') + '">' +
+            '<div class="t-notice-meta">' + (isMine ? 'Personal · Leave Approval' : HK.esc(n.kind || 'General')) + ' · ' + HK.fmtDate(n.date) + '</div>' +
+            '<h3 style="margin:2px 0 2px;font-size:15.5px;font-weight:700;">' + HK.esc(n.title) + '</h3>' +
+            '<p style="margin:0;font-size:13.5px;line-height:1.5;opacity:0.86;" class="break-words">' + HK.esc(n.body) + '</p>' +
+          '</article>';
+        }).join('') + '</div>' : '<div class="empty-state">No notices right now.</div>') +
       '</section>';
   }
 
-  /* ── 5. Leave Application + Complete History ── */
+  /* ── 5. Leave Application + Pulse Loading + Double-Submit Lock + History ── */
   function renderLeave(p) {
     var mine = (db.leaves || []).filter(function (l) { return l.teacherId === session.id; });
     p.innerHTML =
-      '<section class="panel glass-strong space-y-4">' +
-        '<h2 class="panel-title">Apply for Leave</h2>' +
+      '<section class="t-panel space-y-4">' +
+        '<div>' +
+          '<h2 class="panel-title">Apply for Leave</h2>' +
+          '<p style="margin:4px 0 0;font-size:13px;opacity:0.74;">Submit once — Principal approval automatically marks those dates as Leave.</p>' +
+        '</div>' +
         '<form id="lvf" class="space-y-3">' +
           '<div class="form-grid">' +
             '<div class="field"><label>From Date</label><input id="lf" type="date" class="input" required value="' + HK.todayISO() + '"/></div>' +
             '<div class="field"><label>To Date</label><input id="lt" type="date" class="input" required value="' + HK.todayISO() + '"/></div>' +
           '</div>' +
-          '<div class="field"><label>Reason for Leave</label><textarea id="lr" class="textarea" required placeholder="Write why you need leave..."></textarea></div>' +
-          '<button type="submit" class="btn btn-primary">Send Leave Request →</button>' +
+          '<div class="field"><label>Reason</label><textarea id="lr" class="textarea" required placeholder="Write why you need leave..."></textarea></div>' +
+          '<button type="submit" id="lv-submit" class="btn btn-primary">Send Leave Request</button>' +
         '</form>' +
-        '<h3 class="font-display" style="margin:12px 0 0;font-size:18px;">Leave History (' + mine.length + ')</h3>' +
-        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th></tr></thead><tbody>' +
-          (mine.length ? mine.map(function (l) {
-            var cnt = HK.datesInRange(l.from, l.to).length;
-            return '<tr><td>' + HK.fmtDate(l.from) + ' → ' + HK.fmtDate(l.to) + '</td><td><strong>' + cnt + '</strong></td><td>' + HK.esc(l.reason) + '</td><td><span class="chip ' + (l.approved ? 'chip-green' : 'chip-amber') + '">' + (l.approved ? 'Approved' : 'Pending') + '</span></td></tr>';
-          }).join('') : '<tr><td colspan="4" style="text-align:center;padding:18px;">No leave history yet.</td></tr>') +
-        '</tbody></table></div>' +
+        '<div style="padding-top:8px;border-top:1px solid rgba(7,39,84,0.09);">' +
+          '<h3 class="font-display" style="margin:0 0 10px;font-size:18px;">Leave History (' + mine.length + ')</h3>' +
+          '<div class="table-wrap"><table class="data-table"><thead><tr><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th></tr></thead><tbody>' +
+            (mine.length ? mine.map(function (l) {
+              var cnt = HK.datesInRange(l.from, l.to).length;
+              return '<tr><td class="tabular-nums">' + HK.fmtDate(l.from) + ' → ' + HK.fmtDate(l.to) + '</td><td class="tabular-nums"><strong>' + cnt + '</strong></td><td>' + HK.esc(l.reason) + '</td><td><strong>' + (l.approved ? '<span style="color:#047857;">Approved</span>' : '<span style="color:#b45309;">Pending</span>') + '</strong></td></tr>';
+            }).join('') : '<tr><td colspan="4" style="text-align:center;padding:18px;">No leave history yet.</td></tr>') +
+          '</tbody></table></div>' +
+        '</div>' +
       '</section>';
 
     document.getElementById('lvf').onsubmit = function (e) {
       e.preventDefault();
-      var from = document.getElementById('lf').value, to = document.getElementById('lt').value;
+      if (busyActions.leaveSubmit) return; // Strict double-tap lock!
+      var from = document.getElementById('lf').value;
+      var to = document.getElementById('lt').value;
+      var reason = document.getElementById('lr').value.trim();
       if (to < from) return HK.toast('"To Date" cannot be before "From Date".', 'err');
+      if (!reason) return HK.toast('Please write a reason for leave.', 'err');
+
+      busyActions.leaveSubmit = true;
+      var btn = document.getElementById('lv-submit');
       db.leaves.unshift({
         id: HK.uid('lv'), teacherId: session.id, roleKey: session.role,
-        from: from, to: to, reason: document.getElementById('lr').value.trim(),
+        from: from, to: to, reason: reason,
         approved: false, appliedAt: new Date().toISOString(),
       });
-      saveSlices({ leaves: db.leaves }, 'Leave request sent to Principal!').then(render);
+      saveSlices({ leaves: db.leaves }, 'Leave request sent to Principal!', btn, 'Sending…').then(function () {
+        busyActions.leaveSubmit = false;
+        renderLeave(p);
+      });
     };
   }
 
-  /* ── 6. Yearly Calendar (Exact Same Apr 2027 – Mar 2028 Festival Calendar) ── */
+  /* ── 6. Yearly Calendar (Apr 2027 – Mar 2028) ── */
   function renderYearlyCalendar(p) {
     var entries = db.cal && db.cal.length ? db.cal : HK_DB.buildOptional2027Calendar();
     var byDate = {};
@@ -769,7 +876,7 @@
         var iso = prefix + HK.pad(d);
         var evs = byDate[iso] || [];
         var isSun = new Date(y, m, d).getDay() === 0;
-        cells.push('<div class="cal-day-cell ' + (evs.length ? evs[0].type : isSun ? 'sun' : '') + '">' + d + '</div>');
+        cells.push('<div class="cal-day-cell tabular-nums ' + (evs.length ? evs[0].type : isSun ? 'sun' : '') + '">' + d + '</div>');
         evs.forEach(function (ev) {
           var key = ev.name + '|' + ev.type;
           if (ev.type === 'exam' && seen[key]) return;
@@ -777,19 +884,19 @@
         });
       }
       monthsHtml += '<article class="cal-month-card">' +
-        '<div class="cal-month-head"><span class="cal-month-title">' + HK.MONS_FULL[m] + ' ' + y + '</span><span class="chip chip-amber">' + monthEvents.length + '</span></div>' +
+        '<div class="cal-month-head"><span class="cal-month-title">' + HK.MONS_FULL[m] + ' ' + y + '</span><span style="font-size:12px;font-weight:700;opacity:0.65;">' + monthEvents.length + '</span></div>' +
         '<div><div class="att-cal-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div><div class="att-cal-grid">' + cells.join('') + '</div></div>' +
         (monthEvents.length ? '<div class="cal-fest-list">' + monthEvents.map(function (ev) {
           return '<div class="cal-fest-row">' + HK.festivalGraphic(ev.name, ev.type) +
-            '<div style="min-width:0;flex:1;"><div style="font-weight:800;line-height:1.2;">' + HK.esc(ev.name) + '</div><div style="font-size:10.5px;opacity:0.72;">' + HK.fmtDate(ev.date) + ' · ' + HK.esc(ev.type) + '</div></div></div>';
+            '<div style="min-width:0;flex:1;"><div style="font-weight:700;line-height:1.2;">' + HK.esc(ev.name) + '</div><div style="font-size:10.5px;opacity:0.7;">' + HK.fmtDate(ev.date) + ' · ' + HK.esc(ev.type) + '</div></div></div>';
         }).join('') + '</div>' : '<div style="font-size:11.5px;opacity:0.6;text-align:center;padding:4px 0;">Regular school days</div>') +
       '</article>';
     }
 
     p.innerHTML =
       '<div class="space-y-4">' +
-        '<section class="panel glass-strong"><div class="panel-head"><h2 class="panel-title">Yearly Calendar (Apr 2027 – Mar 2028)</h2></div>' +
-        '<div class="flex-row" style="font-size:12px;font-weight:700;">' +
+        '<section class="t-panel"><div class="panel-head" style="margin-bottom:8px;"><h2 class="panel-title">Yearly Calendar (Apr 2027 – Mar 2028)</h2></div>' +
+        '<div class="flex-row" style="font-size:12px;font-weight:600;gap:14px;">' +
           '<span><i class="leg-dot" style="background:#d1fae5;border:1px solid #6ee7b7;"></i>Holiday / Festival</span>' +
           '<span><i class="leg-dot" style="background:#ffe4e6;border:1px solid #fda4af;"></i>Exam</span>' +
           '<span><i class="leg-dot" style="background:#dbeafe;border:1px solid #93c5fd;"></i>Event / Function</span>' +
@@ -799,7 +906,7 @@
       '</div>';
   }
 
-  /* ── 7. Students Section (Class Students + Add Student synced with Admin + Student Calendar Modal with Total Present!) ── */
+  /* ── 7. Students (Expanding Search Bar with zero-redraw filtering + Add Student + Calendar Modal) ── */
   function openStudentCalendarModal(stu) {
     var now = new Date(), vY = now.getFullYear(), vM = now.getMonth();
     var mr = document.getElementById('user-modal-root');
@@ -820,14 +927,12 @@
         else if (val === 'A') { cls = 'A'; tag = 'A'; counts.A++; }
         else if (val === 'L') { cls = 'L'; tag = 'L'; counts.L++; }
         else if (isSun) { cls = 'sun'; tag = 'S'; }
-        cells.push('<div class="att-cal-cell ' + cls + '"><span>' + d + '</span>' + (tag ? '<span style="font-size:8.5px;opacity:0.9;">' + tag + '</span>' : '') + '</div>');
+        cells.push('<div class="att-cal-cell ' + cls + '"><span class="tabular-nums">' + d + '</span>' + (tag ? '<span style="font-size:8.5px;opacity:0.9;">' + tag + '</span>' : '') + '</div>');
       }
 
-      // Compute ALL-TIME total present days for this student
       var allTimePresent = 0;
       Object.keys(db.att || {}).forEach(function (dt) {
-        var v = db.att[dt] && db.att[dt].students && db.att[dt].students[stu.id];
-        if (v === 'P') allTimePresent++;
+        if (db.att[dt] && db.att[dt].students && db.att[dt].students[stu.id] === 'P') allTimePresent++;
       });
 
       mr.innerHTML =
@@ -848,7 +953,7 @@
             '<span><i class="leg-dot" style="background:#e11d48;"></i>Absent (' + counts.A + ')</span>' +
             '<span><i class="leg-dot" style="background:#6366f1;"></i>Leave (' + counts.L + ')</span>' +
           '</div>' +
-          '<div style="padding:12px 14px;border-radius:14px;background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;text-align:center;font-weight:800;font-size:14px;">' +
+          '<div style="padding:12px 14px;border-radius:12px;background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;text-align:center;font-weight:700;font-size:14px;" class="tabular-nums">' +
             'Total Present Days (All Time): ' + allTimePresent +
           '</div>' +
         '</div></div>';
@@ -861,7 +966,7 @@
     draw();
   }
 
-  function openAddStudentModal(defaultCls) {
+  function openAddStudentModal(defaultCls, panelEl) {
     var myClasses = getMyClasses();
     var mr = document.getElementById('user-modal-root');
     mr.innerHTML =
@@ -882,7 +987,7 @@
           '</div>' +
           '<div class="flex-row" style="justify-content:flex-end;">' +
             '<button type="button" id="ts-x" class="btn btn-ghost">Cancel</button>' +
-            '<button type="submit" class="btn btn-primary">+ Add Student</button>' +
+            '<button type="submit" id="ts-save" class="btn btn-primary">Add Student</button>' +
           '</div>' +
         '</form>' +
       '</div></div>';
@@ -891,6 +996,9 @@
     document.getElementById('t-st-m').onclick = function (e) { if (e.target.id === 't-st-m') mr.innerHTML = ''; };
     document.getElementById('t-st-f').onsubmit = function (e) {
       e.preventDefault();
+      if (busyActions.addStu) return;
+      busyActions.addStu = true;
+      var btn = document.getElementById('ts-save');
       var cls = document.getElementById('ts-cl').value;
       db.students.push({
         id: HK.uid('st'),
@@ -902,63 +1010,81 @@
         address: document.getElementById('ts-ad').value.trim(),
       });
       stuFilterCls = cls;
-      mr.innerHTML = '';
-      saveSlices({ students: db.students }, 'Student added!').then(render);
+      saveSlices({ students: db.students }, 'Student added!', btn, 'Adding…').then(function () {
+        busyActions.addStu = false;
+        mr.innerHTML = '';
+        renderStudents(panelEl);
+      });
     };
   }
 
   function renderStudents(p) {
     var myClasses = getMyClasses();
-    var list = db.students.filter(function (s) {
-      if (s.cls !== stuFilterCls) return false;
-      if (stuSearch && (s.name + ' ' + (s.guardian || '') + ' ' + (s.phone || '')).toLowerCase().indexOf(stuSearch.toLowerCase()) === -1) return false;
-      return true;
-    });
+
+    function updateList() {
+      var wrap = document.getElementById('t-st-list');
+      var cntEl = document.getElementById('t-st-cnt');
+      if (!wrap) return;
+      var q = stuSearch.trim().toLowerCase();
+      var list = db.students.filter(function (s) {
+        if (s.cls !== stuFilterCls) return false;
+        if (q && (s.name + ' ' + (s.guardian || '') + ' ' + (s.phone || '')).toLowerCase().indexOf(q) === -1) return false;
+        return true;
+      });
+      if (cntEl) cntEl.textContent = list.length;
+      if (!list.length) {
+        wrap.innerHTML = '<div class="empty-state">No students found in ' + HK.clsLabel(stuFilterCls) + '.</div>';
+        return;
+      }
+      wrap.innerHTML = '<div class="cards-grid">' + list.map(function (s) {
+        return '<article class="person-card">' +
+          '<div class="person-head">' +
+            '<div class="avatar-circle" style="background:linear-gradient(135deg,#072754,#1d4ed8);">' + HK.esc(HK.initials(s.name)) + '</div>' +
+            '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:15px;" class="break-words">' + HK.esc(s.name) + '</div><div style="font-size:12px;opacity:0.72;">' + HK.clsLabel(s.cls) + (s.roll ? ' · Roll ' + HK.esc(s.roll) : '') + '</div></div>' +
+          '</div>' +
+          '<div>' +
+            '<div class="id-detail-row"><span class="id-detail-k">Guardian</span><span class="id-detail-v">' + HK.esc(s.guardian || '—') + '</span></div>' +
+            '<div class="id-detail-row"><span class="id-detail-k">Phone</span><span class="id-detail-v tabular-nums">' + HK.esc(s.phone || '—') + '</span></div>' +
+            (s.address ? '<div class="id-detail-row"><span class="id-detail-k">Address</span><span class="id-detail-v">' + HK.esc(s.address) + '</span></div>' : '') +
+          '</div>' +
+          '<div class="flex-row" style="justify-content:space-between;margin-top:4px;">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-scal="' + HK.esc(s.id) + '">' + HK.uiIcon('calendar', 14) + '<span>Calendar</span></button>' +
+            (s.phone ? '<a class="btn btn-success btn-sm" target="_blank" rel="noopener" href="' + HK.whatsappUrl(s.phone, 'Namaste from H.K. Hind Public School regarding ' + s.name) + '">WhatsApp</a>' : '') +
+          '</div>' +
+        '</article>';
+      }).join('') + '</div>';
+
+      wrap.querySelectorAll('[data-scal]').forEach(function (b) {
+        b.onclick = function () {
+          var stu = db.students.find(function (x) { return x.id === b.getAttribute('data-scal'); });
+          if (stu) openStudentCalendarModal(stu);
+        };
+      });
+    }
 
     p.innerHTML =
-      '<section class="panel glass-strong space-y-4">' +
-        '<div class="panel-head">' +
-          '<h2 class="panel-title">' + HK.clsLabel(stuFilterCls) + ' Students (' + list.length + ')</h2>' +
+      '<section class="t-panel space-y-4">' +
+        '<div class="panel-head" style="margin-bottom:0;">' +
+          '<h2 class="panel-title">' + HK.clsLabel(stuFilterCls) + ' Students (<span id="t-st-cnt">0</span>)</h2>' +
           '<div class="flex-row">' +
-            (myClasses.length > 1 ? '<select id="st-fc" class="select" style="width:auto;">' + myClasses.map(function (c) { return '<option value="' + c + '"' + (c === stuFilterCls ? ' selected' : '') + '>' + HK.clsLabel(c) + '</option>'; }).join('') + '</select>' : '') +
-            '<button type="button" id="t-add-st" class="btn btn-gold btn-sm">+ Add Student</button>' +
+            HK.searchExpandHtml('t-st-srch', 'Search student…', stuSearch) +
+            (myClasses.length > 1 ? '<select id="st-fc" class="select" style="width:auto;min-height:40px;">' + myClasses.map(function (c) { return '<option value="' + c + '"' + (c === stuFilterCls ? ' selected' : '') + '>' + HK.clsLabel(c) + '</option>'; }).join('') + '</select>' : '') +
+            '<button type="button" id="t-add-st" class="btn btn-gold btn-sm">' + HK.uiIcon('plus', 14) + '<span>Add Student</span></button>' +
           '</div>' +
         '</div>' +
-        '<input id="t-st-srch" class="input" style="max-width:300px;" placeholder="🔍 Search student..." value="' + HK.esc(stuSearch) + '"/>' +
-        (list.length ? '<div class="cards-grid">' + list.map(function (s) {
-          return '<article class="person-card">' +
-            '<div class="person-head">' +
-              '<div class="avatar-circle" style="background:linear-gradient(135deg,#0369a1,#1d4ed8);">' + HK.esc(HK.initials(s.name)) + '</div>' +
-              '<div style="min-width:0;flex:1;"><div style="font-weight:800;font-size:15px;" class="break-words">' + HK.esc(s.name) + '</div><div style="font-size:12px;opacity:0.75;">' + HK.clsLabel(s.cls) + (s.roll ? ' · Roll #' + HK.esc(s.roll) : '') + '</div></div>' +
-            '</div>' +
-            '<div>' +
-              '<div class="id-detail-row"><span class="id-detail-k">Guardian</span><span class="id-detail-v">' + HK.esc(s.guardian || '—') + '</span></div>' +
-              '<div class="id-detail-row"><span class="id-detail-k">Phone</span><span class="id-detail-v">' + HK.esc(s.phone || '—') + '</span></div>' +
-              (s.address ? '<div class="id-detail-row"><span class="id-detail-k">Address</span><span class="id-detail-v">' + HK.esc(s.address) + '</span></div>' : '') +
-            '</div>' +
-            '<div class="flex-row" style="justify-content:space-between;margin-top:4px;">' +
-              '<button type="button" class="btn btn-primary btn-sm" data-scal="' + HK.esc(s.id) + '">📅 Calendar</button>' +
-              (s.phone ? '<a class="btn btn-success btn-sm" target="_blank" rel="noopener" href="' + HK.whatsappUrl(s.phone, 'Namaste from H.K. Hind Public School regarding ' + s.name) + '">WA</a>' : '') +
-            '</div>' +
-          '</article>';
-        }).join('') + '</div>' : '<div class="empty-state">No students in ' + HK.clsLabel(stuFilterCls) + ' yet. Tap "+ Add Student" to add one!</div>') +
+        '<div id="t-st-list"></div>' +
       '</section>';
 
-    var fc = document.getElementById('st-fc'); if (fc) fc.onchange = function () { stuFilterCls = this.value; render(); };
-    document.getElementById('t-add-st').onclick = function () { openAddStudentModal(stuFilterCls); };
-    document.getElementById('t-st-srch').oninput = function () {
-      stuSearch = this.value; render();
-      var inp = document.getElementById('t-st-srch'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
-    };
-    p.querySelectorAll('[data-scal]').forEach(function (b) {
-      b.onclick = function () {
-        var stu = db.students.find(function (x) { return x.id === b.getAttribute('data-scal'); });
-        if (stu) openStudentCalendarModal(stu);
-      };
+    updateList();
+    HK.bindSearchExpand('t-st-srch', function (val) {
+      stuSearch = val;
+      updateList();
     });
+    var fc = document.getElementById('st-fc'); if (fc) fc.onchange = function () { stuFilterCls = this.value; renderStudents(p); };
+    document.getElementById('t-add-st').onclick = function () { openAddStudentModal(stuFilterCls, p); };
   }
 
-  /* ── 8. Settings (Edit Full Profile + Change Password/PIN reflected everywhere!) ── */
+  /* ── 8. Settings (Profile + Password/PIN synced everywhere + Sound toggle) ── */
   function renderSettings(p) {
     var rec = getMyRecord() || {};
     var cred = (db.auth.staff && db.auth.staff[session.id]) || {};
@@ -966,8 +1092,8 @@
 
     p.innerHTML =
       '<div class="space-y-4">' +
-        '<section class="panel glass-strong space-y-3">' +
-          '<h2 class="panel-title">My Profile Details</h2>' +
+        '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">Profile Details</h2>' +
           '<form id="pf-form" class="space-y-3">' +
             '<div class="form-grid">' +
               '<div class="field"><label>Full Name</label><input id="pf-nm" class="input" required value="' + HK.esc(rec.name || session.name) + '"/></div>' +
@@ -984,26 +1110,29 @@
                 '<div class="field"><label>Bus No.</label><input id="pf-vh" class="input" value="' + HK.esc(rec.vehicle || '') + '"/></div>' +
                 '<div class="field"><label>Route</label><input id="pf-rt" class="input" value="' + HK.esc(rec.route || '') + '"/></div>' +
               '</div>' : '') +
-            '<button type="submit" class="btn btn-primary">Save Profile Details</button>' +
+            '<button type="submit" id="pf-save" class="btn btn-primary">Save Profile</button>' +
           '</form>' +
         '</section>' +
-        '<section class="panel glass-strong space-y-3">' +
+        '<section class="t-panel space-y-3">' +
           '<h2 class="panel-title">Change Password / PIN</h2>' +
-          '<p style="margin:0;font-size:12.5px;opacity:0.78;">Login ID: <strong>' + HK.esc(cred.id || session.staffId) + '</strong></p>' +
+          '<p style="margin:0;font-size:13px;opacity:0.74;">Login ID: <strong>' + HK.esc(cred.id || session.staffId) + '</strong></p>' +
           '<form id="tpw-form" class="form-grid">' +
             '<div class="field"><label>New PIN / Password</label><input id="tpw-1" type="password" minlength="4" class="input" required placeholder="4+ digits"/></div>' +
             '<div class="field"><label>Confirm PIN</label><input id="tpw-2" type="password" minlength="4" class="input" required placeholder="Re-enter PIN"/></div>' +
-            '<div class="field" style="justify-content:flex-end;"><button type="submit" class="btn btn-gold">Update Password</button></div>' +
+            '<div class="field" style="justify-content:flex-end;"><button type="submit" id="tpw-save" class="btn btn-gold">Update Password</button></div>' +
           '</form>' +
         '</section>' +
-        '<section class="panel glass-strong flex-row" style="justify-content:space-between;">' +
-          '<div><strong>School Bell &amp; Sound Effects</strong><div style="font-size:12px;opacity:0.72;">Toggle bell and confirmation chimes</div></div>' +
-          '<button type="button" id="snd-tog" class="btn ' + (soundOn ? 'btn-success' : 'btn-ghost') + ' btn-sm">' + (soundOn ? '🔊 Sound On' : '🔇 Sound Off') + '</button>' +
+        '<section class="t-panel flex-row" style="justify-content:space-between;">' +
+          '<div><strong>Bell &amp; Sound Effects</strong><div style="font-size:12.5px;opacity:0.72;">Toggle bell and confirmation chimes</div></div>' +
+          '<button type="button" id="snd-tog" class="btn ' + (soundOn ? 'btn-success' : 'btn-ghost') + ' btn-sm">' + (soundOn ? 'Sound On' : 'Sound Off') + '</button>' +
         '</section>' +
       '</div>';
 
     document.getElementById('pf-form').onsubmit = function (e) {
       e.preventDefault();
+      if (busyActions.pfSave) return;
+      busyActions.pfSave = true;
+      var btn = document.getElementById('pf-save');
       var newName = document.getElementById('pf-nm').value.trim();
       var newPh = document.getElementById('pf-ph').value.trim();
       var slices = {};
@@ -1024,21 +1153,30 @@
         if (c) { c.name = newName; c.phone = newPh; slices.customStaff = db.customStaff; }
       }
       session.name = newName; HK.saveSession(session, true);
-      saveSlices(slices, 'Profile updated everywhere!').then(render);
+      saveSlices(slices, 'Profile updated everywhere!', btn, 'Saving…').then(function () {
+        busyActions.pfSave = false;
+        render();
+      });
     };
 
     document.getElementById('tpw-form').onsubmit = function (e) {
       e.preventDefault();
+      if (busyActions.pwSave) return;
       var p1 = document.getElementById('tpw-1').value.trim(), p2 = document.getElementById('tpw-2').value.trim();
       if (p1 !== p2) return HK.toast('PINs do not match.', 'err');
+      busyActions.pwSave = true;
+      var btn = document.getElementById('tpw-save');
       if (!db.auth.staff[session.id]) db.auth.staff[session.id] = { id: session.staffId };
       db.auth.staff[session.id].pin = p1;
-      saveSlices({ auth: db.auth }, 'Password updated!').then(render);
+      saveSlices({ auth: db.auth }, 'Password updated!', btn, 'Updating…').then(function () {
+        busyActions.pwSave = false;
+        renderSettings(p);
+      });
     };
 
     document.getElementById('snd-tog').onclick = function () {
       HK.setSoundEnabled(!HK.isSoundEnabled());
-      render();
+      renderSettings(p);
     };
   }
 
@@ -1060,7 +1198,8 @@
       HK.updateClockUI(db.settings);
       var modalOpen = document.getElementById('user-modal-root') && document.getElementById('user-modal-root').children.length > 0;
       var activeTag = document.activeElement ? document.activeElement.tagName : '';
-      if (!modalOpen && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
+      var anyBusy = Object.keys(busyActions).some(function (k) { return busyActions[k]; });
+      if (!modalOpen && !anyBusy && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
         render();
       }
       maybeShowFirstLoginPopup();
