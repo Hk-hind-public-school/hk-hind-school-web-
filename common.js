@@ -633,9 +633,243 @@
   function toast(msg, kind) {
     var wrap = document.getElementById('hk-toast-wrap');
     if (!wrap) { wrap = document.createElement('div'); wrap.id = 'hk-toast-wrap'; wrap.className = 'toast-wrap'; document.body.appendChild(wrap); }
-    var t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg;
-    wrap.appendChild(t); setTimeout(function () { t.remove(); }, 3000);
+    var icon = kind === 'ok'
+      ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>'
+      : kind === 'err'
+        ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>';
+    var t = document.createElement('div');
+    t.className = 'toast' + (kind ? ' ' + kind : '');
+    t.innerHTML =
+      '<span class="toast-ic" aria-hidden="true">' + icon + '</span>' +
+      '<span class="toast-txt">' + esc(msg) + '</span>' +
+      '<span class="toast-bar" aria-hidden="true"></span>';
+    t.onclick = function () { t.classList.add('out'); setTimeout(function () { t.remove(); }, 220); };
+    wrap.appendChild(t);
+    setTimeout(function () {
+      if (t.parentNode) { t.classList.add('out'); setTimeout(function () { t.remove(); }, 240); }
+    }, 3100);
   }
+
+  /* ── Hold-to-Delete Tactile Button (zero accidental delete!) ── */
+  function bindHoldToDelete(btn, onConfirm, opts) {
+    if (!btn || btn.getAttribute('data-hold-bound') === '1') return;
+    btn.setAttribute('data-hold-bound', '1');
+    opts = opts || {};
+    var holdMs = opts.ms || 780;
+    var origText = btn.innerHTML;
+    var holdLabel = opts.label || 'Hold…';
+    btn.classList.add('hold-del-btn');
+    btn.setAttribute('title', opts.title || 'Press & hold to delete');
+
+    var fill = document.createElement('span');
+    fill.className = 'hold-del-fill';
+    fill.setAttribute('aria-hidden', 'true');
+    btn.insertBefore(fill, btn.firstChild);
+
+    var lbl = document.createElement('span');
+    lbl.className = 'hold-del-lbl';
+    while (btn.childNodes.length > 1) lbl.appendChild(btn.childNodes[1]);
+    btn.appendChild(lbl);
+
+    var timer = null;
+    var active = false;
+    var done = false;
+
+    function cancelHold() {
+      if (done) return;
+      active = false;
+      if (timer) { clearTimeout(timer); timer = null; }
+      btn.classList.remove('is-holding');
+      fill.style.transition = 'transform 160ms ease';
+      fill.style.transform = 'scaleX(0)';
+      lbl.innerHTML = origText;
+    }
+
+    function startHold(e) {
+      if (e.type === 'mousedown' && e.button !== 0) return;
+      if (btn.disabled || done) return;
+      e.preventDefault();
+      e.stopPropagation();
+      active = true;
+      btn.classList.add('is-holding');
+      lbl.textContent = holdLabel;
+      fill.style.transition = 'none';
+      fill.style.transform = 'scaleX(0)';
+      void fill.offsetWidth;
+      fill.style.transition = 'transform ' + holdMs + 'ms linear';
+      fill.style.transform = 'scaleX(1)';
+      timer = setTimeout(function () {
+        if (!active) return;
+        done = true;
+        btn.classList.remove('is-holding');
+        btn.classList.add('is-confirmed');
+        if (navigator.vibrate) { try { navigator.vibrate(25); } catch (err) {} }
+        lbl.textContent = 'Deleted';
+        setTimeout(function () {
+          try { onConfirm(btn); } finally {
+            setTimeout(function () { done = false; btn.classList.remove('is-confirmed'); fill.style.transition = 'none'; fill.style.transform = 'scaleX(0)'; lbl.innerHTML = origText; }, 450);
+          }
+        }, 110);
+      }, holdMs);
+    }
+
+    btn.addEventListener('pointerdown', startHold);
+    btn.addEventListener('pointerup', cancelHold);
+    btn.addEventListener('pointerleave', cancelHold);
+    btn.addEventListener('pointercancel', cancelHold);
+    btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!done && !active) {
+        toast('Press & hold to delete', '');
+      }
+    });
+  }
+
+  /* ── Custom Website Glass Time Picker (Replaces Chrome default!) ── */
+  function fmtTime12(hhmm) {
+    var parts = String(hhmm || '08:00').split(':');
+    var h = parseInt(parts[0], 10);
+    var m = parseInt(parts[1], 10);
+    if (isNaN(h)) h = 8;
+    if (isNaN(m)) m = 0;
+    var ampm = h >= 12 ? 'PM' : 'AM';
+    var h12 = h % 12 === 0 ? 12 : h % 12;
+    return pad(h12) + ':' + pad(m) + ' ' + ampm;
+  }
+
+  function timePickerHtml(id, value) {
+    var val = value || '08:00';
+    return (
+      '<div class="hk-tp-wrap">' +
+        '<input type="hidden" id="' + esc(id) + '" value="' + esc(val) + '"/>' +
+        '<button type="button" class="input hk-tp-btn" data-tp-for="' + esc(id) + '">' +
+          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' +
+          '<span class="hk-tp-lbl tabular-nums" id="' + esc(id) + '-lbl">' + esc(fmtTime12(val)) + '</span>' +
+        '</button>' +
+      '</div>'
+    );
+  }
+
+  function openTimePicker(id, title, onChange) {
+    var inp = document.getElementById(id);
+    if (!inp) return;
+    var parts = String(inp.value || '08:00').split(':');
+    var h24 = parseInt(parts[0], 10) || 0;
+    var mm = parseInt(parts[1], 10) || 0;
+    var ampm = h24 >= 12 ? 'PM' : 'AM';
+    var h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    mm = Math.round(mm / 5) * 5;
+    if (mm >= 60) mm = 55;
+
+    var old = document.getElementById('hk-tp-modal');
+    if (old) old.remove();
+
+    var backdrop = document.createElement('div');
+    backdrop.id = 'hk-tp-modal';
+    backdrop.className = 'modal-backdrop';
+
+    function build() {
+      var hrs = [1,2,3,4,5,6,7,8,9,10,11,12];
+      var mins = [0,5,10,15,20,25,30,35,40,45,50,55];
+      backdrop.innerHTML =
+        '<div class="modal-box hk-tp-box space-y-4">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
+            '<div><div class="hk-tp-kicker">School Time</div><h3 class="font-display" style="margin:2px 0 0;font-size:21px;">' + esc(title || 'Select Time') + '</h3></div>' +
+            '<div class="hk-tp-readout tabular-nums">' + pad(h12) + ':' + pad(mm) + ' <span>' + ampm + '</span></div>' +
+          '</div>' +
+          '<div>' +
+            '<div class="hk-tp-sec-lbl">Hour</div>' +
+            '<div class="hk-tp-grid">' + hrs.map(function (h) {
+              return '<button type="button" class="hk-tp-chip' + (h === h12 ? ' active' : '') + '" data-tph="' + h + '">' + pad(h) + '</button>';
+            }).join('') + '</div>' +
+          '</div>' +
+          '<div>' +
+            '<div class="hk-tp-sec-lbl">Minute</div>' +
+            '<div class="hk-tp-grid">' + mins.map(function (m) {
+              return '<button type="button" class="hk-tp-chip' + (m === mm ? ' active' : '') + '" data-tpm="' + m + '">' + pad(m) + '</button>';
+            }).join('') + '</div>' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+            '<div class="tab-glide-bar light-pill round-pill" id="hk-tp-ap">' +
+              '<button type="button" class="tab-glide-btn' + (ampm === 'AM' ? ' active' : '') + '" data-tpa="AM">AM</button>' +
+              '<button type="button" class="tab-glide-btn' + (ampm === 'PM' ? ' active' : '') + '" data-tpa="PM">PM</button>' +
+            '</div>' +
+            '<div class="flex-row">' +
+              '<button type="button" class="btn btn-ghost btn-sm" id="hk-tp-cancel">Cancel</button>' +
+              '<button type="button" class="btn btn-gold btn-sm" id="hk-tp-ok">Set Time</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      initGlideTabs(backdrop.querySelector('#hk-tp-ap'), 'tp-ampm');
+      backdrop.querySelectorAll('[data-tph]').forEach(function (b) {
+        b.onclick = function () { h12 = Number(b.getAttribute('data-tph')); build(); };
+      });
+      backdrop.querySelectorAll('[data-tpm]').forEach(function (b) {
+        b.onclick = function () { mm = Number(b.getAttribute('data-tpm')); build(); };
+      });
+      backdrop.querySelectorAll('[data-tpa]').forEach(function (b) {
+        b.onclick = function () { ampm = b.getAttribute('data-tpa'); build(); };
+      });
+      backdrop.querySelector('#hk-tp-cancel').onclick = function () { backdrop.remove(); };
+      backdrop.querySelector('#hk-tp-ok').onclick = function () {
+        var finalH = h12 % 12 + (ampm === 'PM' ? 12 : 0);
+        var val = pad(finalH) + ':' + pad(mm);
+        inp.value = val;
+        var lblEl = document.getElementById(id + '-lbl');
+        if (lblEl) lblEl.textContent = fmtTime12(val);
+        if (typeof onChange === 'function') onChange(val);
+        backdrop.remove();
+      };
+    }
+
+    build();
+    backdrop.onclick = function (e) { if (e.target === backdrop) backdrop.remove(); };
+    document.body.appendChild(backdrop);
+  }
+
+  function bindTimePicker(id, title, onChange) {
+    var btn = document.querySelector('[data-tp-for="' + id + '"]');
+    if (btn) btn.onclick = function () { openTimePicker(id, title, onChange); };
+  }
+
+  /* ── Smooth Magnetic Buttons (Desktop fine-pointer only) ── */
+  function initMagneticButtons() {
+    if (window.matchMedia && !window.matchMedia('(pointer: fine)').matches) return;
+    if (window.__hkMagBound) return;
+    window.__hkMagBound = true;
+    var activeBtn = null;
+    document.addEventListener('pointermove', function (e) {
+      var target = e.target && e.target.closest ? e.target.closest('.btn-primary, .btn-gold, .campus-3d-tap-hint, .back-btn, .clock-btn, .t-logout-btn') : null;
+      if (activeBtn && activeBtn !== target) {
+        activeBtn.style.removeProperty('--mag-x');
+        activeBtn.style.removeProperty('--mag-y');
+        activeBtn.classList.remove('is-mag');
+        activeBtn = null;
+      }
+      if (!target || target.disabled) return;
+      var rect = target.getBoundingClientRect();
+      var dx = (e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+      var dy = (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+      target.classList.add('is-mag');
+      target.style.setProperty('--mag-x', (dx * 4.5).toFixed(2) + 'px');
+      target.style.setProperty('--mag-y', (dy * 3.5).toFixed(2) + 'px');
+      activeBtn = target;
+    }, { passive: true });
+    document.addEventListener('pointerleave', function () {
+      if (activeBtn) {
+        activeBtn.style.removeProperty('--mag-x');
+        activeBtn.style.removeProperty('--mag-y');
+        activeBtn.classList.remove('is-mag');
+        activeBtn = null;
+      }
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMagneticButtons);
+  else initMagneticButtons();
   function compressImage(file) {
     return new Promise(function (resolve, reject) {
       var reader = new FileReader();
@@ -655,7 +889,7 @@
     });
   }
 
-  /* ── Pulse Loading Button Helper (prevents double-tap!) ── */
+  /* ── 3-Ball Typing Pulse Loading Button Helper (prevents double-tap!) ── */
   function setBtnLoading(btn, isLoading, loadingLabel) {
     if (!btn) return;
     if (isLoading) {
@@ -664,7 +898,7 @@
       btn.setAttribute('data-orig-html', btn.innerHTML);
       btn.disabled = true;
       btn.classList.add('btn-loading');
-      btn.innerHTML = '<span class="pulse-ring" aria-hidden="true"></span><span>' + esc(loadingLabel || 'Saving…') + '</span>';
+      btn.innerHTML = '<span class="hk-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>' + (loadingLabel ? '<span>' + esc(loadingLabel) + '</span>' : '');
     } else {
       btn.removeAttribute('data-busy');
       var orig = btn.getAttribute('data-orig-html');
@@ -675,7 +909,7 @@
     }
   }
 
-  /* ── Gliding Tab Pill Controller ── */
+  /* ── Smooth Zero-Shake Gliding Tab Pill Controller ── */
   var glidePrevRects = {};
   function initGlideTabs(container, key, activeSelector) {
     if (!container) return;
@@ -693,41 +927,37 @@
     function place(el, instant) {
       var x = el.offsetLeft;
       var w = el.offsetWidth;
-      var y = el.offsetTop;
-      var h = el.offsetHeight;
       if (instant) {
         pill.style.transition = 'none';
       } else {
-        pill.style.transition = 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1), height 240ms ease, opacity 180ms ease';
+        pill.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease';
       }
       pill.style.opacity = '1';
       pill.style.width = w + 'px';
-      pill.style.height = h + 'px';
-      pill.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
-      glidePrevRects[key] = { x: x, y: y, w: w, h: h };
+      pill.style.transform = 'translate3d(' + x + 'px,0,0)';
+      glidePrevRects[key] = { x: x, w: w };
     }
 
     var prev = glidePrevRects[key];
-    if (prev) {
+    if (prev && (Math.abs(prev.x - activeBtn.offsetLeft) > 1 || Math.abs(prev.w - activeBtn.offsetWidth) > 1)) {
       pill.style.transition = 'none';
       pill.style.opacity = '1';
       pill.style.width = prev.w + 'px';
-      pill.style.height = prev.h + 'px';
-      pill.style.transform = 'translate3d(' + prev.x + 'px,' + prev.y + 'px,0)';
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () {
-          place(activeBtn, false);
-        });
-      });
+      pill.style.transform = 'translate3d(' + prev.x + 'px,0,0)';
+      void pill.offsetWidth;
+      place(activeBtn, false);
     } else {
       place(activeBtn, true);
     }
 
-    if (typeof activeBtn.scrollIntoView === 'function' && container.scrollWidth > container.clientWidth) {
-      try {
-        var left = activeBtn.offsetLeft - container.clientWidth / 2 + activeBtn.offsetWidth / 2;
-        container.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
-      } catch (e) {}
+    // Only gently nudge horizontal scroll if active button is clipped off-screen
+    if (container.scrollWidth > container.clientWidth) {
+      var viewL = container.scrollLeft;
+      var viewR = viewL + container.clientWidth;
+      var btnL = activeBtn.offsetLeft - 8;
+      var btnR = activeBtn.offsetLeft + activeBtn.offsetWidth + 8;
+      if (btnL < viewL) container.scrollLeft = Math.max(0, btnL);
+      else if (btnR > viewR) container.scrollLeft = btnR - container.clientWidth;
     }
   }
 
@@ -904,15 +1134,45 @@
 
   function themeGraphicStrip(theme) {
     if (theme.key === 'driver') {
-      return '<div class="idc-theme-art">' + schoolBusSVG('SAFE CAMPUS TRANSPORT') + '</div>';
+      return '<div class="idc-theme-art" style="background:linear-gradient(135deg,#fffbeb,#fef3c7);border-color:#fcd34d;">' +
+        schoolBusSVG('SAFE CAMPUS TRANSPORT') +
+        '<div style="font-size:9.5px;font-weight:800;color:#92400e;letter-spacing:0.1em;margin-top:2px;text-transform:uppercase;">Authorized School Transport Driver</div>' +
+      '</div>';
+    }
+    if (theme.key === 'teacher') {
+      return '<div class="idc-theme-art" style="display:flex;align-items:center;justify-content:center;gap:10px;background:linear-gradient(135deg,#eff6ff,#fefce8);border-color:#cbd5e1;">' +
+        '<svg viewBox="0 0 48 30" width="38" height="24" fill="none" aria-hidden="true">' +
+          '<path d="M4 6 Q14 2 24 8 Q34 2 44 6 L44 25 Q34 21 24 27 Q14 21 4 25 Z" fill="#072754" opacity="0.92"/>' +
+          '<path d="M24 8 L24 27" stroke="#fbbf24" stroke-width="2"/>' +
+          '<path d="M9 11 Q15 9 20 12 M28 12 Q33 9 39 11" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round"/>' +
+          '<path d="M35 2 L41 18" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round"/>' +
+        '</svg>' +
+        '<div style="text-align:left;"><div style="font-size:10px;font-weight:800;color:#072754;letter-spacing:0.08em;text-transform:uppercase;">Academic Faculty</div><div style="font-size:9.5px;color:#475569;">Educating Minds · Shaping Futures</div></div>' +
+      '</div>';
     }
     if (theme.key === 'guard') {
-      return '<div class="idc-theme-art" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;background:#e0f2fe;border-radius:10px;color:#0f172a;font-size:11.5px;font-weight:700;">' + uiIcon('shield', 18) + '<span>24×7 Campus Gate &amp; Safety Duty</span></div>';
+      return '<div class="idc-theme-art" style="display:flex;align-items:center;justify-content:center;gap:9px;background:linear-gradient(135deg,#e0f2fe,#f8fafc);border-color:#7dd3fc;">' +
+        uiIcon('shield', 20) +
+        '<div style="text-align:left;"><div style="font-size:10px;font-weight:800;color:#0f172a;letter-spacing:0.08em;text-transform:uppercase;">Campus Security</div><div style="font-size:9.5px;color:#334155;">Authorized Gate &amp; Safety Personnel</div></div>' +
+      '</div>';
     }
-    if (theme.key === 'support') {
-      return '<div class="idc-theme-art" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;background:#ccfbf1;border-radius:10px;color:#115e59;font-size:11.5px;font-weight:700;">' + uiIcon('bell', 16) + '<span>Campus Operations &amp; Support</span></div>';
+    if (theme.key === 'library') {
+      return '<div class="idc-theme-art" style="display:flex;align-items:center;justify-content:center;gap:9px;background:linear-gradient(135deg,#f5f3ff,#ffffff);border-color:#c4b5fd;">' +
+        uiIcon('book', 19) +
+        '<div style="text-align:left;"><div style="font-size:10px;font-weight:800;color:#4c1d95;letter-spacing:0.08em;text-transform:uppercase;">Knowledge Centre</div><div style="font-size:9.5px;color:#5b21b6;">School Library Services</div></div>' +
+      '</div>';
     }
-    return '';
+    return '<div class="idc-theme-art" style="display:flex;align-items:center;justify-content:center;gap:9px;background:var(--idc-bg,#f0fdfa);">' +
+      uiIcon(theme.emblem || 'idcard', 19) +
+      '<div style="text-align:left;"><div style="font-size:10px;font-weight:800;color:#072754;letter-spacing:0.08em;text-transform:uppercase;">' + esc(theme.label) + '</div><div style="font-size:9.5px;color:#475569;">Authorized H.K. Hind School Staff</div></div>' +
+    '</div>';
+  }
+
+  function principalSignSVG() {
+    return '<svg viewBox="0 0 110 28" width="84" height="22" fill="none" aria-hidden="true">' +
+      '<path d="M6 21 C14 7, 19 22, 24 14 C28 7, 30 22, 37 15 C42 10, 46 21, 53 16 C59 12, 66 18, 74 14 C80 11, 88 16, 102 12" stroke="#072754" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<path d="M12 24 Q55 21 96 23" stroke="#d97706" stroke-width="1.1" opacity="0.7"/>' +
+    '</svg>';
   }
 
   function staffIdCardHtml(person, opts) {
@@ -934,41 +1194,56 @@
       if (person.duty) rows.push(['Duty / Shift', person.duty]);
     }
     rows.push(['Phone', person.phone || '—']);
-    if (person.bloodGroup) rows.push(['Blood Group', person.bloodGroup]);
+    if (person.bloodGroup) rows.push(['Blood Grp', person.bloodGroup]);
 
     var bars = '';
-    for (var b = 0; b < 24; b++) {
+    for (var b = 0; b < 26; b++) {
       var w = ((b * 7 + staffCode.length) % 3) + 1;
-      bars += '<span style="display:inline-block;width:' + w + 'px;height:18px;background:#072754;opacity:' + (b % 4 === 0 ? 0.95 : 0.72) + ';margin-right:1.5px;"></span>';
+      bars += '<span style="display:inline-block;width:' + w + 'px;height:16px;background:#072754;margin-right:1.4px;"></span>';
     }
 
     return (
-      '<article class="real-idc" style="--idc-c1:' + theme.grad1 + ';--idc-c2:' + theme.grad2 + ';--idc-accent:' + theme.accent + ';--idc-bg:' + theme.bg + ';">' +
-        '<div class="real-idc-slot"></div>' +
-        '<div class="real-idc-top">' +
-          '<div class="real-idc-logo">' + logoSVG({ compact: true }) + '</div>' +
-          '<div style="min-width:0;flex:1;text-align:left;">' +
-            '<div class="real-idc-school">' + esc(schoolName) + '</div>' +
-            '<div class="real-idc-sub">Vidhipur · Bisawar · Hathras</div>' +
+      '<div class="lux-idc-wrap" style="--idc-c1:' + theme.grad1 + ';--idc-c2:' + theme.grad2 + ';--idc-accent:' + theme.accent + ';--idc-bg:' + theme.bg + ';">' +
+        '<div class="lux-lanyard-strap" aria-hidden="true"><div class="lux-lanyard-ribbon"></div><div class="lux-lanyard-clip"></div></div>' +
+        '<article class="real-idc">' +
+          '<div class="real-idc-slot"></div>' +
+          '<div class="real-idc-top">' +
+            '<div class="real-idc-logo">' + logoSVG({ compact: true }) + '</div>' +
+            '<div style="min-width:0;flex:1;">' +
+              '<div class="real-idc-school">' + esc(schoolName) + '</div>' +
+              '<div class="real-idc-sub">Vidhipur · Bisawar · Hathras (U.P.)</div>' +
+              '<div class="real-idc-motto">Learn • Grow • Excel</div>' +
+            '</div>' +
           '</div>' +
-        '</div>' +
-        '<div class="real-idc-band">' + esc(theme.label) + '</div>' +
-        '<div class="real-idc-body">' +
-          '<div class="real-idc-avatar-wrap">' + staffAvatarSVG(gender, theme.key) + '</div>' +
-          '<h3 class="real-idc-name">' + esc(person.name || 'Staff Member') + '</h3>' +
-          '<div class="real-idc-role">' + esc(roleName) + ' · ID ' + esc(staffCode) + '</div>' +
-          '<div class="real-idc-details">' +
-            rows.map(function (r) {
-              return '<div class="real-idc-row"><span>' + esc(r[0]) + '</span><strong>' + esc(r[1]) + '</strong></div>';
-            }).join('') +
+          '<div class="real-idc-top-line"></div>' +
+          '<div class="real-idc-body">' +
+            '<div class="real-idc-band">' + esc(theme.label) + '</div>' +
+            '<div class="real-idc-avatar-ring"><div class="real-idc-avatar-inner">' + staffAvatarSVG(gender, theme.key) + '</div></div>' +
+            '<div>' +
+              '<h3 class="real-idc-name">' + esc(person.name || 'Staff Member') + '</h3>' +
+              '<div class="real-idc-role">' + esc(roleName) + ' · ID ' + esc(staffCode) + '</div>' +
+            '</div>' +
+            '<div class="real-idc-divider"><span style="font-size:10px;line-height:1;">◆</span></div>' +
+            '<div class="real-idc-details">' +
+              rows.map(function (r) {
+                return '<div class="real-idc-row"><span>' + esc(r[0]) + '</span><strong>' + esc(r[1]) + '</strong></div>';
+              }).join('') +
+            '</div>' +
+            themeGraphicStrip(theme) +
+            '<div class="real-idc-sign-row">' +
+              '<div class="real-idc-holo" aria-hidden="true">VALID<br/>27-28</div>' +
+              '<div style="text-align:right;">' +
+                principalSignSVG() +
+                '<div style="font-size:9px;font-weight:800;color:#475569;letter-spacing:0.06em;text-transform:uppercase;margin-top:-2px;">Principal Signature</div>' +
+              '</div>' +
+            '</div>' +
           '</div>' +
-          themeGraphicStrip(theme) +
           '<div class="real-idc-foot">' +
-            '<div style="display:flex;align-items:center;">' + bars + '</div>' +
-            '<div style="text-align:right;font-size:9px;line-height:1.25;color:#475569;"><strong style="display:block;color:#072754;">Principal Office</strong>Session 2027-28</div>' +
+            '<div class="real-idc-barcode">' + bars + '</div>' +
+            '<div style="text-align:right;">SESSION 2027–28<div style="font-size:8px;opacity:0.8;font-weight:600;">OFFICIAL IDENTITY CARD</div></div>' +
           '</div>' +
-        '</div>' +
-      '</article>'
+        '</article>' +
+      '</div>'
     );
   }
 
@@ -980,7 +1255,7 @@
     var staffCode = opts.staffId || 'HK-ID';
     var schoolName = opts.schoolName || 'H.K. Hind Public School';
 
-    var W = 680, H = 1060;
+    var W = 680, H = 1080;
     var c = document.createElement('canvas'); c.width = W; c.height = H;
     var ctx = c.getContext('2d');
 
@@ -989,38 +1264,46 @@
       ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
     }
 
-    // White rounded card base
-    roundRect(14, 14, W - 28, H - 28, 36);
-    ctx.fillStyle = '#ffffff'; ctx.fill();
+    // Card base
+    roundRect(14, 14, W - 28, H - 28, 38);
+    ctx.fillStyle = '#fffdf9'; ctx.fill();
     ctx.lineWidth = 5; ctx.strokeStyle = theme.accent; ctx.stroke();
 
-    // Header band
+    // Pointed heraldic header
     ctx.save();
-    roundRect(14, 14, W - 28, 224, 36); ctx.clip();
-    var grad = ctx.createLinearGradient(0, 0, W, 238);
+    roundRect(14, 14, W - 28, H - 28, 38); ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(14, 14); ctx.lineTo(W - 14, 14); ctx.lineTo(W - 14, 218);
+    ctx.lineTo(W / 2, 266); ctx.lineTo(14, 218); ctx.closePath();
+    var grad = ctx.createLinearGradient(0, 0, W, 266);
     grad.addColorStop(0, theme.grad1); grad.addColorStop(1, theme.grad2);
-    ctx.fillStyle = grad; ctx.fillRect(14, 14, W - 28, 224);
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 10; ctx.stroke();
+
+    // Bottom footer bar
+    ctx.fillStyle = grad; ctx.fillRect(14, H - 96, W - 28, 82);
+    ctx.fillStyle = theme.accent; ctx.fillRect(14, H - 102, W - 28, 6);
     ctx.restore();
 
     // Lanyard slot
-    roundRect(W / 2 - 48, 34, 96, 18, 9);
-    ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fill();
+    roundRect(W / 2 - 48, 32, 96, 16, 8);
+    ctx.fillStyle = 'rgba(255,255,255,0.68)'; ctx.fill();
 
-    // Gold accent stripe
-    ctx.fillStyle = theme.accent; ctx.fillRect(14, 232, W - 28, 12);
-
-    // Role band
-    ctx.fillStyle = theme.bg; ctx.fillRect(14, 244, W - 28, 54);
-    ctx.fillStyle = theme.primary; ctx.font = '700 22px system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(theme.label.toUpperCase(), W / 2, 279);
-
-    // Draw school header text
+    // School header text
     ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left';
-    ctx.font = '700 34px Georgia, serif'; ctx.fillText(schoolName, 178, 134);
-    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 18px system-ui, sans-serif';
-    ctx.fillText('Vidhipur · Bisawar · Hathras (U.P.)', 178, 168);
+    ctx.font = 'bold 34px Georgia, serif'; ctx.fillText(schoolName, 178, 128);
+    ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.font = '600 18px system-ui, sans-serif';
+    ctx.fillText('Vidhipur · Bisawar · Hathras (U.P.)', 178, 160);
+    ctx.fillStyle = '#fde68a'; ctx.font = 'bold 16px system-ui, sans-serif';
+    ctx.fillText('LEARN  •  GROW  •  EXCEL', 178, 188);
 
-    // Helper to convert inline SVG -> Image on Canvas
+    // Pill band
+    roundRect(W / 2 - 150, 240, 300, 44, 22);
+    ctx.fillStyle = theme.grad1; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#fde047'; ctx.stroke();
+    ctx.fillStyle = '#fef3c7'; ctx.font = 'bold 18px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(theme.label.toUpperCase(), W / 2, 268);
+
     function loadSvgImg(svgStr) {
       return new Promise(function (resolve) {
         var img = new Image();
@@ -1033,31 +1316,43 @@
     }
 
     var logoRaw = logoSVG({ compact: true }).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="100" ');
-    var avRaw = staffAvatarSVG(gender, theme.key).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="210" height="210" ');
+    var avRaw = staffAvatarSVG(gender, theme.key).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" ');
 
     return Promise.all([loadSvgImg(logoRaw), loadSvgImg(avRaw)]).then(function (imgs) {
-      // Logo badge
-      roundRect(44, 84, 114, 114, 24);
+      // Circular Crest Seal
+      ctx.beginPath(); ctx.arc(102, 138, 56, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff'; ctx.fill();
-      if (imgs[0]) ctx.drawImage(imgs[0], 50, 92, 102, 96);
+      ctx.lineWidth = 5; ctx.strokeStyle = '#fde047'; ctx.stroke();
+      if (imgs[0]) ctx.drawImage(imgs[0], 54, 98, 96, 84);
 
-      // Avatar frame
-      roundRect(W / 2 - 110, 322, 220, 220, 36);
-      ctx.fillStyle = '#eff6ff'; ctx.fill();
-      ctx.lineWidth = 6; ctx.strokeStyle = theme.accent; ctx.stroke();
+      // Circular Double-Ring Portrait Frame
+      ctx.beginPath(); ctx.arc(W / 2, 424, 118, 0, Math.PI * 2);
+      var ringG = ctx.createLinearGradient(W / 2 - 118, 306, W / 2 + 118, 542);
+      ringG.addColorStop(0, '#b45309'); ringG.addColorStop(0.5, '#fde047'); ringG.addColorStop(1, '#d97706');
+      ctx.fillStyle = ringG; ctx.fill();
+
+      ctx.beginPath(); ctx.arc(W / 2, 424, 108, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+
       if (imgs[1]) {
-        ctx.save(); roundRect(W / 2 - 106, 326, 212, 212, 32); ctx.clip();
-        ctx.drawImage(imgs[1], W / 2 - 106, 326, 212, 212);
+        ctx.save(); ctx.beginPath(); ctx.arc(W / 2, 424, 102, 0, Math.PI * 2); ctx.clip();
+        ctx.drawImage(imgs[1], W / 2 - 102, 322, 204, 204);
         ctx.restore();
       }
 
       // Name & Role
       ctx.textAlign = 'center'; ctx.fillStyle = '#072754';
-      ctx.font = '700 40px Georgia, serif'; ctx.fillText(person.name || 'Staff Member', W / 2, 598);
-      ctx.fillStyle = '#1d4ed8'; ctx.font = '700 22px system-ui, sans-serif';
-      ctx.fillText(roleName + '  ·  ID ' + staffCode, W / 2, 636);
+      ctx.font = 'bold 40px Georgia, serif'; ctx.fillText(person.name || 'Staff Member', W / 2, 594);
+      ctx.fillStyle = theme.grad2; ctx.font = 'bold 21px system-ui, sans-serif';
+      ctx.fillText(roleName + '  ·  ID ' + staffCode, W / 2, 632);
 
-      // Details table
+      // Gold diamond divider
+      ctx.strokeStyle = theme.accent; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(90, 658); ctx.lineTo(W / 2 - 22, 658); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(W / 2 + 22, 658); ctx.lineTo(W - 90, 658); ctx.stroke();
+      ctx.fillStyle = theme.accent; ctx.font = 'bold 18px system-ui, sans-serif'; ctx.fillText('◆', W / 2, 664);
+
+      // Hairline details table
       var rows = [];
       if (opts.kind === 'teacher') {
         if (person.subject) rows.push(['Subject', person.subject]);
@@ -1070,30 +1365,45 @@
         rows.push(['Duty / Shift', person.duty]);
       }
       rows.push(['Phone', person.phone || '—']);
-      if (person.bloodGroup) rows.push(['Blood Group', person.bloodGroup]);
+      if (person.bloodGroup) rows.push(['Blood Grp', person.bloodGroup]);
 
-      var ry = 682;
+      var ry = 690;
       rows.slice(0, 5).forEach(function (r) {
-        roundRect(56, ry, W - 112, 48, 12);
-        ctx.fillStyle = '#f8fafc'; ctx.fill();
-        ctx.textAlign = 'left'; ctx.fillStyle = '#64748b'; ctx.font = '600 18px system-ui, sans-serif';
-        ctx.fillText(r[0], 78, ry + 31);
-        ctx.textAlign = 'right'; ctx.fillStyle = '#072754'; ctx.font = '700 20px system-ui, sans-serif';
-        ctx.fillText(String(r[1]).slice(0, 26), W - 78, ry + 31);
-        ry += 58;
+        ctx.textAlign = 'left'; ctx.fillStyle = '#64748b'; ctx.font = '600 17px system-ui, sans-serif';
+        ctx.fillText(String(r[0]).toUpperCase(), 68, ry + 26);
+        ctx.textAlign = 'right'; ctx.fillStyle = '#072754'; ctx.font = 'bold 21px system-ui, sans-serif';
+        ctx.fillText(String(r[1]).slice(0, 26), W - 68, ry + 26);
+        ctx.strokeStyle = 'rgba(7,39,84,0.12)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(64, ry + 42); ctx.lineTo(W - 64, ry + 42); ctx.stroke();
+        ry += 48;
       });
 
-      // Barcode & Footer
-      var bx = 56;
-      for (var i = 0; i < 38; i++) {
+      // Holographic seal + Principal Signature
+      ctx.beginPath(); ctx.arc(98, 940, 32, 0, Math.PI * 2);
+      ctx.fillStyle = '#fde047'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#b45309'; ctx.stroke();
+      ctx.textAlign = 'center'; ctx.fillStyle = '#072754'; ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.fillText('VALID', 98, 936); ctx.fillText('27–28', 98, 952);
+
+      ctx.strokeStyle = '#072754'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(476, 942); ctx.bezierCurveTo(494, 916, 504, 948, 520, 928);
+      ctx.bezierCurveTo(532, 912, 540, 946, 558, 932); ctx.bezierCurveTo(576, 920, 594, 938, 616, 928); ctx.stroke();
+      ctx.textAlign = 'right'; ctx.fillStyle = '#475569'; ctx.font = 'bold 14px system-ui, sans-serif';
+      ctx.fillText('PRINCIPAL SIGNATURE', W - 62, 962);
+
+      // Footer barcode & session
+      roundRect(42, H - 76, 212, 42, 8);
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      var bx = 52;
+      for (var i = 0; i < 36; i++) {
         var bw = ((i * 7 + staffCode.length) % 3) + 2;
-        ctx.fillStyle = '#072754'; ctx.fillRect(bx, H - 96, bw, 42);
-        bx += bw + 3;
+        ctx.fillStyle = '#072754'; ctx.fillRect(bx, H - 70, bw, 30);
+        bx += bw + 2.5;
       }
-      ctx.textAlign = 'right'; ctx.fillStyle = '#072754'; ctx.font = '700 19px system-ui, sans-serif';
-      ctx.fillText('Principal Office', W - 56, H - 74);
-      ctx.fillStyle = '#64748b'; ctx.font = '600 16px system-ui, sans-serif';
-      ctx.fillText('Session 2027-28 · Official ID Card', W - 56, H - 52);
+      ctx.textAlign = 'right'; ctx.fillStyle = '#ffffff'; ctx.font = 'bold 18px system-ui, sans-serif';
+      ctx.fillText('SESSION 2027–28', W - 44, H - 56);
+      ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = '600 13px system-ui, sans-serif';
+      ctx.fillText('OFFICIAL IDENTITY CARD', W - 44, H - 36);
 
       var a = document.createElement('a');
       a.download = 'HK-Hind-ID-' + String(staffCode).replace(/[^a-zA-Z0-9_-]/g, '') + '.png';
@@ -1101,6 +1411,276 @@
       document.body.appendChild(a); a.click(); a.remove();
       toast('ID Card downloaded!', 'ok');
     });
+  }
+
+  /* ── Interactive Peeking School-Uniform Kid Mascot + Blackboard Doodles (ALL Logins & Signups!) ── */
+  function chalkDoodlesSVG(kind) {
+    if (kind === 'driver') {
+      return '<svg viewBox="0 0 480 340" class="chalk-doodles" preserveAspectRatio="none" aria-hidden="true">' +
+        '<g stroke="#fef3c7" stroke-width="1.6" fill="none" stroke-linecap="round">' +
+          '<rect x="26" y="42" width="54" height="24" rx="6"/><circle cx="38" cy="68" r="5"/><circle cx="68" cy="68" r="5"/>' +
+          '<path d="M398 54 L410 42 L422 54 M410 42 L410 76"/>' +
+          '<path d="M24 280 Q80 264 132 282" stroke-dasharray="6 5"/>' +
+          '<circle cx="430" cy="272" r="14"/><path d="M430 258 L430 272 L440 278"/>' +
+        '</g></svg>';
+    }
+    return '<svg viewBox="0 0 480 340" class="chalk-doodles" preserveAspectRatio="none" aria-hidden="true">' +
+      '<g stroke="#fef3c7" stroke-width="1.5" fill="none" stroke-linecap="round" font-family="Georgia,serif">' +
+        '<text x="26" y="54" fill="#fde68a" font-size="22" opacity="0.7">A+</text>' +
+        '<path d="M402 42 L408 55 L422 56 L411 65 L414 78 L402 71 L390 78 L393 65 L382 56 L396 55 Z"/>' +
+        '<text x="26" y="294" fill="#fef3c7" font-size="16" opacity="0.65">2 + 2 = 4</text>' +
+        '<path d="M408 264 Q422 256 436 264 L436 292 Q422 284 408 292 Z"/>' +
+        '<path d="M436 264 Q450 256 464 264 L464 292 Q450 284 436 292 Z"/>' +
+      '</g></svg>';
+  }
+
+  /* ── Bigger 5th-Class School-Uniform Student Holding the Chalkboard Frame ── */
+  function kidPeekerMarkup(idPrefix) {
+    var p = idPrefix || 'hk-kid';
+    return (
+      '<div class="kid-peeker" id="' + p + '-peeker" aria-hidden="true">' +
+        '<div class="kid-bubble-mini" id="' + p + '-bubble">Namaste!</div>' +
+        '<svg viewBox="0 0 240 166">' +
+          '<g class="kid-body-bob">' +
+            // Full Upper Arms & Sleeves reaching out to grip the wooden top beam of the blackboard
+            '<path d="M56 124 C42 128 38 140 42 154" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>' +
+            '<path d="M56 124 C42 128 38 140 42 154" fill="none" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>' +
+            '<path d="M184 124 C198 128 202 140 198 154" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>' +
+            '<path d="M184 124 C198 128 202 140 198 154" fill="none" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>' +
+
+            // Broad 5th-Class Student Shoulders & Torso (Navy Sweater Vest over White Collared Shirt)
+            '<path d="M54 166 C56 126 78 109 120 109 C162 109 184 126 186 166 Z" fill="#072754"/>' +
+            // Subtle vest ribbing & shoulder seam
+            '<path d="M68 124 C72 142 74 156 75 166 M172 124 C168 142 166 156 165 166" stroke="rgba(255,255,255,0.12)" stroke-width="2" fill="none"/>' +
+            // Crisp white shirt V-neck & collars
+            '<path d="M84 111 L120 156 L156 111 Z" fill="#ffffff"/>' +
+            '<polygon points="105,112 120,126 94,129" fill="#e2e8f0"/>' +
+            '<polygon points="135,112 120,126 146,129" fill="#e2e8f0"/>' +
+            '<polygon points="107,111 120,124 96,126" fill="#ffffff"/>' +
+            '<polygon points="133,111 120,124 144,126" fill="#ffffff"/>' +
+            // Striped Red & Gold School Tie
+            '<polygon points="120,122 113,131 120,162 127,131" fill="#b91c1c"/>' +
+            '<line x1="115.5" y1="136" x2="124.5" y2="139" stroke="#fbbf24" stroke-width="2.2"/>' +
+            '<line x1="114.5" y1="145" x2="125.5" y2="148" stroke="#fbbf24" stroke-width="2.2"/>' +
+            '<line x1="116.5" y1="154" x2="123.5" y2="156" stroke="#fbbf24" stroke-width="1.8"/>' +
+            // H.K. Hind Crest Badge on left chest
+            '<circle cx="151" cy="142" r="9" fill="#fbbf24"/>' +
+            '<circle cx="151" cy="142" r="6.4" fill="#072754"/>' +
+            '<path d="M147.5 142.5 L151 138 L154.5 142.5 L151 146 Z" fill="#fde68a"/>' +
+
+            // Sturdy Neck + chin shadow
+            '<rect x="108" y="94" width="24" height="22" rx="9" fill="#e6ae81"/>' +
+            '<ellipse cx="120" cy="100" rx="14" ry="5" fill="#d19366" opacity="0.5"/>' +
+
+            // Interactive Tracking Full Head Group
+            '<g class="kid-head-grp" id="' + p + '-head">' +
+              // Ears with inner depth
+              '<circle cx="77" cy="67" r="9.5" fill="#e6ae81"/>' +
+              '<circle cx="77" cy="67" r="4.6" fill="#d19366" opacity="0.55"/>' +
+              '<circle cx="163" cy="67" r="9.5" fill="#e6ae81"/>' +
+              '<circle cx="163" cy="67" r="4.6" fill="#d19366" opacity="0.55"/>' +
+              // Full Dark Hair Volume (back)
+              '<path d="M74 62 C72 16 168 16 166 62 Z" fill="#18181b"/>' +
+              // Natural Oval 5th-Grader Face
+              '<ellipse cx="120" cy="64" rx="43" ry="40" fill="#f3c59e"/>' +
+              // Subtle cheek warmth gradient feel
+              '<path d="M81 66 C83 94 157 94 159 66 C155 86 140 99 120 99 C100 99 85 86 81 66 Z" fill="#e4ae82" opacity="0.32"/>' +
+              // Styled Hair Fringe with natural tuft
+              '<path d="M76 57 C78 24 162 20 164 57 C153 40 137 45 125 33 C112 46 92 38 76 57 Z" fill="#18181b"/>' +
+              '<path d="M104 28 C114 21 130 22 138 30" fill="none" stroke="#3f3f46" stroke-width="2.4" stroke-linecap="round" opacity="0.65"/>' +
+              // Expressive Eyebrows
+              '<path d="M90 51 Q101 46 111 51" fill="none" stroke="#18181b" stroke-width="3" stroke-linecap="round"/>' +
+              '<path d="M129 51 Q139 46 150 51" fill="none" stroke="#18181b" stroke-width="3" stroke-linecap="round"/>' +
+              // Rosy Blush Cheeks
+              '<ellipse class="kid-blush" cx="92" cy="76" rx="8.5" ry="4.8" fill="#fb7185"/>' +
+              '<ellipse class="kid-blush" cx="148" cy="76" rx="8.5" ry="4.8" fill="#fb7185"/>' +
+              // Left Eye
+              '<ellipse cx="101" cy="64" rx="9.2" ry="9.8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>' +
+              '<g class="kid-pupil" id="' + p + '-pl"><circle cx="101" cy="64" r="5.2" fill="#0f172a"/><circle cx="103" cy="61.6" r="1.9" fill="#ffffff"/><circle cx="99" cy="66.2" r="0.9" fill="#ffffff" opacity="0.7"/></g>' +
+              '<rect class="kid-eyelid" x="90.5" y="53" width="21" height="22" rx="10" fill="#f3c59e"/>' +
+              // Right Eye
+              '<ellipse cx="139" cy="64" rx="9.2" ry="9.8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>' +
+              '<g class="kid-pupil" id="' + p + '-pr"><circle cx="139" cy="64" r="5.2" fill="#0f172a"/><circle cx="141" cy="61.6" r="1.9" fill="#ffffff"/><circle cx="137" cy="66.2" r="0.9" fill="#ffffff" opacity="0.7"/></g>' +
+              '<rect class="kid-eyelid" x="128.5" y="53" width="21" height="22" rx="10" fill="#f3c59e"/>' +
+              // Nose
+              '<path d="M120 68 Q116 76 122 77.5" fill="none" stroke="#c98c5f" stroke-width="2.1" stroke-linecap="round"/>' +
+              // Mouth (switches smoothly between idle smile, wide grin, shy, and peek-a-boo)
+              '<path id="' + p + '-mouth" class="kid-smile-path" d="M107 85 Q120 93 133 85" fill="none" stroke="#451a03" stroke-width="2.8" stroke-linecap="round"/>' +
+            '</g>' +
+
+            // Gripping Hands with 4 curved fingers wrapping OVER the wooden rim of the blackboard!
+            // On password focus -> lift smoothly up right over both eyes!
+            '<g class="kid-hand kid-hand-l">' +
+              '<rect x="33" y="142" width="38" height="24" rx="11" fill="#f3c59e" stroke="#cf9568" stroke-width="1.6"/>' +
+              '<path d="M41 142 L41 157 M50 142 L50 158 M59 142 L59 157" stroke="#cf9568" stroke-width="1.7" stroke-linecap="round"/>' +
+              '<ellipse cx="70" cy="153" rx="6" ry="8" fill="#f3c59e" stroke="#cf9568" stroke-width="1.4"/>' +
+            '</g>' +
+            '<g class="kid-hand kid-hand-r">' +
+              '<rect x="169" y="142" width="38" height="24" rx="11" fill="#f3c59e" stroke="#cf9568" stroke-width="1.6"/>' +
+              '<path d="M181 142 L181 157 M190 142 L190 158 M199 142 L199 157" stroke="#cf9568" stroke-width="1.7" stroke-linecap="round"/>' +
+              '<ellipse cx="170" cy="153" rx="6" ry="8" fill="#f3c59e" stroke="#cf9568" stroke-width="1.4"/>' +
+            '</g>' +
+          '</g>' +
+        '</svg>' +
+      '</div>'
+    );
+  }
+
+  var activeKidCleanup = null;
+  function bindKidMascot(opts) {
+    if (activeKidCleanup) { try { activeKidCleanup(); } catch (e) {} activeKidCleanup = null; }
+    var p = opts.prefix || 'hk-kid';
+    var peeker = document.getElementById(p + '-peeker');
+    var head = document.getElementById(p + '-head');
+    var pl = document.getElementById(p + '-pl');
+    var pr = document.getElementById(p + '-pr');
+    var mouth = document.getElementById(p + '-mouth');
+    var bubble = document.getElementById(p + '-bubble');
+    if (!peeker) return;
+
+    var mode = 'idle';
+    var bubbleTimer = null;
+    var alive = true;
+
+    function showBubble(txt, ms) {
+      if (!bubble || !alive) return;
+      bubble.textContent = txt;
+      bubble.classList.add('show');
+      if (bubbleTimer) clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(function () { if (bubble) bubble.classList.remove('show'); }, ms || 2200);
+    }
+
+    function lookAt(nx, ny) {
+      var px = Math.max(-3.8, Math.min(3.8, nx * 3.8));
+      var py = Math.max(-3.2, Math.min(3.2, ny * 3.2));
+      if (pl) pl.style.transform = 'translate(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px)';
+      if (pr) pr.style.transform = 'translate(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px)';
+      if (head) head.style.transform = 'rotate(' + (nx * 4.5).toFixed(1) + 'deg) translate(' + (nx * 2.2).toFixed(1) + 'px,' + (ny * 1.6).toFixed(1) + 'px)';
+    }
+
+    function setMode(next) {
+      mode = next;
+      peeker.classList.toggle('is-happy', next === 'happy');
+      peeker.classList.toggle('is-cover', next === 'cover');
+      peeker.classList.toggle('is-peek', next === 'peek');
+      if (mouth) {
+        if (next === 'happy') mouth.setAttribute('d', 'M103 82 Q120 99 137 82');
+        else if (next === 'cover') mouth.setAttribute('d', 'M112 88 Q120 84 128 88');
+        else if (next === 'peek') mouth.setAttribute('d', 'M112 87 A8 5 0 1 0 128 87 Z');
+        else mouth.setAttribute('d', 'M107 85 Q120 93 133 85');
+      }
+    }
+
+    function onMouseMove(e) {
+      if (mode !== 'idle') return;
+      var rect = peeker.getBoundingClientRect();
+      var cx = rect.left + rect.width / 2;
+      var cy = rect.top + rect.height / 2;
+      var nx = (e.clientX - cx) / Math.max(180, window.innerWidth * 0.45);
+      var ny = (e.clientY - cy) / Math.max(180, window.innerHeight * 0.45);
+      lookAt(nx, ny);
+    }
+    window.addEventListener('pointermove', onMouseMove, { passive: true });
+
+    // Natural blinking
+    var blinkInt = setInterval(function () {
+      if (!alive || mode === 'cover') return;
+      peeker.classList.add('is-blink');
+      setTimeout(function () { if (peeker) peeker.classList.remove('is-blink'); }, 150);
+    }, 3400);
+
+    // Lively idle activities (works beautifully on mobile even with no mouse!)
+    var idleMsgs = ['Write on the board!', 'Namaste!', 'Ready to learn!', 'Hello!'];
+    var idleStep = 0;
+    var idleInt = setInterval(function () {
+      if (!alive || mode !== 'idle') return;
+      var dirs = [[-0.75, 0.1], [0.8, 0.05], [0, -0.55], [0.4, 0.75], [-0.45, 0.65], [0, 0]];
+      var d = dirs[idleStep % dirs.length];
+      lookAt(d[0], d[1]);
+      if (idleStep % 4 === 1) showBubble(idleMsgs[idleStep % idleMsgs.length], 1700);
+      idleStep++;
+    }, 2600);
+
+    function pulseChalkTray() {
+      playChalk();
+      var tray = opts.chalkTrayEl || document.getElementById('tray-chalk');
+      if (tray) {
+        tray.classList.remove('animate-chalk-write');
+        void tray.offsetWidth;
+        tray.classList.add('animate-chalk-write');
+      }
+    }
+
+    // Bind username / text fields -> Happy smile, rosy cheeks & bounce
+    (opts.textInputs || []).forEach(function (inp) {
+      if (!inp) return;
+      inp.addEventListener('focus', function () {
+        setMode('happy');
+        var len = inp.value.length;
+        lookAt((Math.min(len, 18) - 9) / 10, 0.85);
+      });
+      inp.addEventListener('input', function () {
+        setMode('happy');
+        pulseChalkTray();
+        var len = inp.value.length;
+        lookAt((Math.min(len, 18) - 9) / 10, 0.9);
+      });
+      inp.addEventListener('blur', function () {
+        setTimeout(function () {
+          var ae = document.activeElement;
+          if (!ae || (ae.tagName !== 'INPUT' && ae.tagName !== 'SELECT' && ae.tagName !== 'TEXTAREA')) {
+            setMode('idle'); lookAt(0, 0);
+          }
+        }, 80);
+      });
+    });
+
+    // Bind password / PIN fields -> Hands over tightly closed eyes!
+    function syncPassVisibility() {
+      var anyShown = (opts.passwordInputs || []).some(function (inp) { return inp && inp.type === 'text'; });
+      if (anyShown) {
+        setMode('peek');
+        lookAt(0, 0.9);
+        showBubble('Peek-a-boo!', 1400);
+      } else {
+        setMode('cover');
+        lookAt(0, 0);
+      }
+    }
+    (opts.passwordInputs || []).forEach(function (inp) {
+      if (!inp) return;
+      inp.addEventListener('focus', function () {
+        syncPassVisibility();
+        if (inp.type === 'password') showBubble('Not looking!', 1500);
+      });
+      inp.addEventListener('input', function () {
+        pulseChalkTray();
+        syncPassVisibility();
+      });
+      inp.addEventListener('blur', function () {
+        setTimeout(function () {
+          var ae = document.activeElement;
+          var inPw = (opts.passwordInputs || []).indexOf(ae) !== -1;
+          if (!inPw && (!ae || (ae.tagName !== 'INPUT' && ae.tagName !== 'TEXTAREA'))) {
+            setMode('idle'); lookAt(0, 0);
+          }
+        }, 80);
+      });
+    });
+
+    var controller = {
+      onTogglePassword: syncPassVisibility,
+      celebrate: function () { setMode('happy'); showBubble('Yay! Welcome!', 1800); },
+      destroy: function () {
+        alive = false;
+        window.removeEventListener('pointermove', onMouseMove);
+        clearInterval(blinkInt);
+        clearInterval(idleInt);
+        if (bubbleTimer) clearTimeout(bubbleTimer);
+      },
+    };
+    activeKidCleanup = controller.destroy;
+    return controller;
   }
 
   /* ── Interactive Single-Month 3D Flip Calendar with Sound & Festival Art ── */
@@ -1275,5 +1855,9 @@
     guessGender: guessGender, detectStaffTheme: detectStaffTheme, staffAvatarSVG: staffAvatarSVG,
     staffIdCardHtml: staffIdCardHtml, downloadIdCardPng: downloadIdCardPng,
     renderFlipCalendar: renderFlipCalendar,
+    chalkDoodlesSVG: chalkDoodlesSVG, kidPeekerMarkup: kidPeekerMarkup, bindKidMascot: bindKidMascot,
+    bindHoldToDelete: bindHoldToDelete,
+    fmtTime12: fmtTime12, timePickerHtml: timePickerHtml, openTimePicker: openTimePicker, bindTimePicker: bindTimePicker,
+    initMagneticButtons: initMagneticButtons,
   };
 })(window);

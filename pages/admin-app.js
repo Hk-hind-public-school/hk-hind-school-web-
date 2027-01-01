@@ -741,7 +741,7 @@
     };
     el.querySelectorAll('[data-vi]').forEach(function (i) { i.onclick = function () { openPhotoModal(i.getAttribute('data-vi'), i.getAttribute('data-vt')); }; });
     el.querySelectorAll('[data-dp-id]').forEach(function (b) {
-      b.onclick = function () {
+      HK.bindHoldToDelete(b, function () {
         var id = b.getAttribute('data-dp-id');
         HK_DB.deleteDiaryPhoto(state.diaryDate, cls, id).then(function (st) {
           if (st === 'live') {
@@ -749,7 +749,7 @@
             cacheNow(); HK.toast('Photo deleted', 'ok'); renderPage();
           }
         });
-      };
+      });
     });
   }
 
@@ -792,13 +792,11 @@
         };
       });
       container.querySelectorAll('[data-dst]').forEach(function (b) {
-        b.onclick = function () {
+        HK.bindHoldToDelete(b, function () {
           var id = b.getAttribute('data-dst');
-          confirmModal('Delete student?', 'Remove this student record permanently?', 'Delete', function () {
-            db.students = db.students.filter(function (x) { return x.id !== id; });
-            save({ students: db.students }, 'Student deleted').then(renderPage);
-          });
-        };
+          db.students = db.students.filter(function (x) { return x.id !== id; });
+          save({ students: db.students }, 'Student deleted').then(renderPage);
+        });
       });
     }
 
@@ -855,12 +853,10 @@
     if (bk) bk.onclick = function () { state.stCls = ''; state.stSearch = ''; renderPage(); };
     document.getElementById('st-add-btn').onclick = function () { openAddStudentModal(state.stCls || '1'); };
     var delCls = document.getElementById('st-del-cls');
-    if (delCls) delCls.onclick = function () {
-      confirmModal('Delete all ' + HK.clsLabel(state.stCls) + ' students?', 'This will remove all ' + clsList.length + ' student records in ' + HK.clsLabel(state.stCls) + '.', 'Delete All', function () {
-        db.students = db.students.filter(function (x) { return x.cls !== state.stCls; });
-        save({ students: db.students }, 'Class cleared').then(renderPage);
-      });
-    };
+    if (delCls) HK.bindHoldToDelete(delCls, function () {
+      db.students = db.students.filter(function (x) { return x.cls !== state.stCls; });
+      save({ students: db.students }, 'Class cleared').then(renderPage);
+    }, { ms: 1000, label: 'Hold to clear…', title: 'Press & hold to clear this class' });
   }
 
   function openAddStudentModal(defaultCls, existing) {
@@ -1031,13 +1027,11 @@
         };
       });
       wrap.querySelectorAll('[data-dt]').forEach(function (b) {
-        b.onclick = function () {
+        HK.bindHoldToDelete(b, function () {
           var id = b.getAttribute('data-dt');
-          confirmModal('Delete teacher?', 'This will remove the teacher ID card and login credentials.', 'Delete', function () {
-            db.teachers = db.teachers.filter(function (x) { return x.id !== id; }); delete db.auth.staff[id];
-            save({ teachers: db.teachers, auth: db.auth }, 'Teacher deleted').then(renderPage);
-          });
-        };
+          db.teachers = db.teachers.filter(function (x) { return x.id !== id; }); delete db.auth.staff[id];
+          save({ teachers: db.teachers, auth: db.auth }, 'Teacher deleted').then(renderPage);
+        });
       });
     }
 
@@ -1170,16 +1164,16 @@
       save({ drivers: db.drivers, auth: db.auth }, 'Driver & School Bus added!').then(renderPage);
     };
     el.querySelectorAll('[data-dd]').forEach(function (b) {
-      b.onclick = function () {
+      HK.bindHoldToDelete(b, function () {
         var id = b.getAttribute('data-dd'); db.drivers = db.drivers.filter(function (x) { return x.id !== id; }); delete db.auth.staff[id];
         save({ drivers: db.drivers, auth: db.auth }, 'Driver removed').then(renderPage);
-      };
+      });
     });
     el.querySelectorAll('[data-drl]').forEach(function (b) {
-      b.onclick = function () {
+      HK.bindHoldToDelete(b, function () {
         var id = b.getAttribute('data-drl'); db.staffRoles = db.staffRoles.filter(function (x) { return x.id !== id; });
         save({ staffRoles: db.staffRoles }, 'Role removed').then(renderPage);
-      };
+      }, { ms: 700, label: '…', title: 'Press & hold to remove role' });
     });
     var cf = document.getElementById('cs-form');
     if (cf) cf.onsubmit = function (e) {
@@ -1190,10 +1184,10 @@
       save({ customStaff: db.customStaff, auth: db.auth }, 'Staff member added!').then(renderPage);
     };
     el.querySelectorAll('[data-dcs]').forEach(function (b) {
-      b.onclick = function () {
+      HK.bindHoldToDelete(b, function () {
         var id = b.getAttribute('data-dcs'); db.customStaff = db.customStaff.filter(function (x) { return x.id !== id; }); delete db.auth.staff[id];
         save({ customStaff: db.customStaff, auth: db.auth }, 'Removed').then(renderPage);
-      };
+      });
     });
   }
 
@@ -1242,7 +1236,10 @@
       };
     });
     el.querySelectorAll('[data-fd]').forEach(function (b) {
-      b.onclick = function () { db.fees = db.fees.filter(function (x) { return x.id !== b.getAttribute('data-fd'); }); save({ fees: db.fees }, 'Deleted').then(renderPage); };
+      HK.bindHoldToDelete(b, function () {
+        db.fees = db.fees.filter(function (x) { return x.id !== b.getAttribute('data-fd'); });
+        save({ fees: db.fees }, 'Deleted').then(renderPage);
+      }, { ms: 700, label: '…' });
     });
   }
 
@@ -1258,7 +1255,7 @@
           '<div class="field"><label>Class</label><select id="ex-cl" class="select">' + HK_DB.CLASSES.map(function (c) { return '<option value="' + c + '">' + HK.clsLabel(c) + '</option>'; }).join('') + '</select></div>' +
           '<div class="field"><label>Subject</label><input id="ex-sb" class="input" required placeholder="Hindi / Math"/></div>' +
           '<div class="field"><label>Date</label><input id="ex-dt" type="date" class="input" required value="' + HK.todayISO() + '"/></div>' +
-          '<div class="field"><label>Time</label><input id="ex-tm" class="input" placeholder="09:00 AM"/></div>' +
+          '<div class="field"><label>Time</label>' + HK.timePickerHtml('ex-tm', '09:00') + '</div>' +
           '<div class="field" style="justify-content:flex-end;"><button type="submit" id="ex-submit" class="btn btn-primary">+ Add Paper</button></div>' +
         '</form>' +
         '<div class="table-wrap"><table class="data-table"><thead><tr><th>Class</th><th>Subject</th><th>Date</th><th>Time</th><th>Action</th></tr></thead><tbody>' +
@@ -1269,22 +1266,24 @@
       '</section>';
 
     HK.initGlideTabs(document.getElementById('admin-exam-tabs'), 'admin-exams');
+    HK.bindTimePicker('ex-tm', 'Exam Time');
     el.querySelectorAll('[data-ex]').forEach(function (b) { b.onclick = function () { state.examTab = b.getAttribute('data-ex'); renderPage(); }; });
     document.getElementById('ex-form').onsubmit = function (e) {
       e.preventDefault();
       if (busyActions.examAdd) return;
       busyActions.examAdd = true;
       var btn = document.getElementById('ex-submit');
-      db.exams[state.examTab].push({ id: HK.uid('ex'), cls: document.getElementById('ex-cl').value, subject: document.getElementById('ex-sb').value.trim(), date: document.getElementById('ex-dt').value, time: document.getElementById('ex-tm').value.trim() });
+      var rawTime = document.getElementById('ex-tm').value;
+      db.exams[state.examTab].push({ id: HK.uid('ex'), cls: document.getElementById('ex-cl').value, subject: document.getElementById('ex-sb').value.trim(), date: document.getElementById('ex-dt').value, time: rawTime ? HK.fmtTime12(rawTime) : '' });
       save({ exams: db.exams }, 'Paper added', btn, 'Adding…').then(function () { busyActions.examAdd = false; renderPage(); });
     };
     el.querySelectorAll('[data-de]').forEach(function (b) {
-      b.onclick = function () {
+      HK.bindHoldToDelete(b, function () {
         if (busyActions.examDel) return;
         busyActions.examDel = true;
         db.exams[state.examTab] = db.exams[state.examTab].filter(function (x) { return x.id !== b.getAttribute('data-de'); });
         save({ exams: db.exams }, 'Removed', b, '…').then(function () { busyActions.examDel = false; renderPage(); });
-      };
+      }, { ms: 700, label: '…' });
     });
   }
 
@@ -1338,7 +1337,10 @@
       };
     });
     el.querySelectorAll('[data-dc]').forEach(function (b) {
-      b.onclick = function () { subj.chapters = subj.chapters.filter(function (x) { return x.id !== b.getAttribute('data-dc'); }); save({ syl: db.syl }, 'Removed').then(renderPage); };
+      HK.bindHoldToDelete(b, function () {
+        subj.chapters = subj.chapters.filter(function (x) { return x.id !== b.getAttribute('data-dc'); });
+        save({ syl: db.syl }, 'Removed').then(renderPage);
+      }, { ms: 700, label: '…' });
     });
   }
 
@@ -1460,7 +1462,7 @@
       };
     });
     el.querySelectorAll('[data-ld]').forEach(function (b) {
-      b.onclick = function () {
+      HK.bindHoldToDelete(b, function () {
         var id = b.getAttribute('data-ld');
         if (busyActions['ld_' + id]) return;
         busyActions['ld_' + id] = true;
@@ -1470,7 +1472,7 @@
         db.notices = (db.notices || []).filter(function (n) { return n.leaveId !== id; });
         save({ leaves: db.leaves, att: db.att, notices: db.notices }, 'Leave deleted', b, '…')
           .then(function () { busyActions['ld_' + id] = false; renderPage(); });
-      };
+      }, { ms: 700, label: '…' });
     });
   }
 
@@ -1518,13 +1520,13 @@
       save({ notices: db.notices }, 'Notice published!', btn, 'Publishing…').then(function () { busyActions.ntAdd = false; renderPage(); });
     };
     el.querySelectorAll('[data-dn]').forEach(function (b) {
-      b.onclick = function () {
+      HK.bindHoldToDelete(b, function () {
         var id = b.getAttribute('data-dn');
         if (busyActions['dn_' + id]) return;
         busyActions['dn_' + id] = true;
         db.notices = db.notices.filter(function (x) { return x.id !== id; });
         save({ notices: db.notices }, 'Deleted', b, '…').then(function () { busyActions['dn_' + id] = false; renderPage(); });
-      };
+      });
     });
   }
 
@@ -1546,9 +1548,9 @@
         '<h2 class="panel-title">School Timings</h2>' +
         '<form id="se-form" class="form-grid">' +
           '<div class="field"><label>School Name</label><input id="se-nm" class="input" value="' + HK.esc(db.settings.schoolName || '') + '"/></div>' +
-          '<div class="field"><label>Opening Time</label><input id="se-st" type="time" class="input" value="' + HK.esc(db.settings.startTime || '08:00') + '"/></div>' +
-          '<div class="field"><label>Half-Day Cutoff</label><input id="se-ct" type="time" class="input" value="' + HK.esc(db.settings.cutoff || '09:15') + '"/></div>' +
-          '<div class="field"><label>Closing Time</label><input id="se-lk" type="time" class="input" value="' + HK.esc(db.settings.lock || '15:00') + '"/></div>' +
+          '<div class="field"><label>Opening Time</label>' + HK.timePickerHtml('se-st', db.settings.startTime || '08:00') + '</div>' +
+          '<div class="field"><label>Half-Day Cutoff</label>' + HK.timePickerHtml('se-ct', db.settings.cutoff || '09:15') + '</div>' +
+          '<div class="field"><label>Closing Time</label>' + HK.timePickerHtml('se-lk', db.settings.lock || '15:00') + '</div>' +
           '<div class="field" style="justify-content:flex-end;"><button type="submit" class="btn btn-primary">Save Settings</button></div>' +
         '</form>' +
       '</section>' +
@@ -1586,6 +1588,10 @@
           '<label class="btn btn-ghost btn-sm" style="cursor:pointer;">Restore Backup<input id="b-up" type="file" accept="application/json" style="display:none;"/></label>' +
         '</div>' +
       '</section>';
+
+    HK.bindTimePicker('se-st', 'Opening Time');
+    HK.bindTimePicker('se-ct', 'Half-Day Cutoff');
+    HK.bindTimePicker('se-lk', 'Closing Time');
 
     document.getElementById('se-form').onsubmit = function (e) {
       e.preventDefault();

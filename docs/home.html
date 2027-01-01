@@ -16,32 +16,20 @@
       <header id="hk-header" class="school-header"></header>
 
       <main class="home-main">
-        <!-- Animated School Building Status Card -->
-        <section class="hero-card glass-strong animate-fade-up">
-          <div class="hero-top">
-            <div>
-              <div class="hero-kicker">Campus Status</div>
-              <h1 id="campus-heading" class="hero-title">School Open &amp; In Session</h1>
-            </div>
-            <div class="hero-meta">
-              <div id="campus-hours">08:00 – 15:00</div>
-              <div id="campus-sub">Classes running</div>
+        <!-- Seamless Frameless 3D School Campus -->
+        <section class="campus-hero-open animate-fade-up" aria-label="H.K. Hind Public School Campus">
+          <div class="campus-status-pill">
+            <span id="campus-heading">School Open &amp; In Session</span>
+            <span id="campus-sep" aria-hidden="true">·</span>
+            <span id="campus-hours" class="tabular-nums">08:00 – 15:00</span>
+          </div>
+          <div class="campus-3d-wrap" id="campus-3d-wrap">
+            <div id="school-3d-canvas" aria-label="Interactive 3D model of H.K. Hind Public School">
+              <div class="campus-3d-loading">Loading H.K. Hind Public School…</div>
             </div>
           </div>
-          <div class="campus-3d-wrap">
-            <div id="school-3d-canvas" aria-label="Interactive 3D model of H.K. Hind Public School">
-              <div class="campus-3d-loading">Loading 3D School Campus…</div>
-            </div>
-            <div class="campus-3d-hud">
-              <div class="campus-3d-bar">
-                <button type="button" class="campus-3d-btn active" data-3d-mode="auto">Auto</button>
-                <button type="button" class="campus-3d-btn" data-3d-mode="day">Day</button>
-                <button type="button" class="campus-3d-btn" data-3d-mode="night">Night &amp; Lights</button>
-                <button type="button" class="campus-3d-btn" data-3d-gate="toggle">Gate: Auto</button>
-                <button type="button" class="campus-3d-btn" data-3d-reset="1">Reset</button>
-              </div>
-              <div class="campus-3d-hint">Drag to rotate · Scroll/pinch to zoom</div>
-            </div>
+          <div class="campus-3d-footer">
+            <button type="button" id="campus-3d-toggle" class="campus-3d-tap-hint">Tap for 3D view</button>
           </div>
         </section>
 

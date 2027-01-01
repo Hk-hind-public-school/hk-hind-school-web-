@@ -6,7 +6,8 @@
   var db = cached || HK_DB.createEmptyDB();
   var dbLoaded = !!cached;
 
-  document.getElementById('login-crest-pin').innerHTML = HK.logoSVG({ compact: true });
+  document.getElementById('admin-kid-mount').innerHTML = HK.kidPeekerMarkup('adm-kid');
+  document.getElementById('admin-doodles').innerHTML = HK.chalkDoodlesSVG('admin');
   HK.renderHeader('hk-header', { settings: db.settings });
   setInterval(function () { HK.updateClockUI(db.settings); }, 1000);
 
@@ -29,7 +30,7 @@
 
   function syncFormMode() {
     var setup = isSetupDone();
-    document.getElementById('login-kicker').textContent = setup ? '🛡️ Principal Office' : '🛡️ First-Time Principal Setup';
+    document.getElementById('login-kicker').textContent = setup ? 'Principal Office' : 'First-Time Principal Setup';
     document.getElementById('login-heading').textContent = setup ? 'Admin Sign In' : 'Set Principal Login';
     document.getElementById('login-sub').textContent = setup
       ? 'Enter your username and password to open the Principal Office.'
@@ -43,27 +44,19 @@
 
   syncFormMode();
 
-  function pulseChalk(field) {
-    HK.playChalk();
-    var ind = document.getElementById('chalk-ind-' + field);
-    if (ind) ind.classList.remove('hidden');
-    var tray = document.getElementById('tray-chalk');
-    if (tray) {
-      tray.classList.remove('animate-chalk-write');
-      void tray.offsetWidth;
-      tray.classList.add('animate-chalk-write');
-    }
-  }
-
   var uInput = document.getElementById('admin-user');
   var pInput = document.getElementById('admin-pass');
   var cInput = document.getElementById('admin-confirm');
   var submitBtn = document.getElementById('login-submit-btn');
   var submitting = false;
 
-  uInput.addEventListener('input', function () { pulseChalk('user'); });
-  pInput.addEventListener('input', function () { pulseChalk('pass'); });
-  cInput.addEventListener('input', function () { HK.playChalk(); });
+  var kidCtrl = HK.bindKidMascot({
+    prefix: 'adm-kid',
+    textInputs: [uInput],
+    passwordInputs: [pInput, cInput],
+    chalkTrayEl: document.getElementById('tray-chalk'),
+  });
+
   uInput.addEventListener('focus', function () { document.getElementById('chalk-ind-user').classList.remove('hidden'); });
   uInput.addEventListener('blur', function () { document.getElementById('chalk-ind-user').classList.add('hidden'); });
   pInput.addEventListener('focus', function () { document.getElementById('chalk-ind-pass').classList.remove('hidden'); });
@@ -74,6 +67,7 @@
     pInput.type = show ? 'text' : 'password';
     cInput.type = show ? 'text' : 'password';
     this.textContent = show ? 'Hide' : 'Show';
+    if (kidCtrl) kidCtrl.onTogglePassword();
   });
 
   function showErr(msg) {
@@ -104,6 +98,7 @@
       db.auth.admin = { id: idClean, password: pwClean, setupDone: true };
       HK_DB.patchSlices({ auth: db.auth }, db).then(function (status) {
         if (status === 'live') {
+          if (kidCtrl) kidCtrl.celebrate();
           HK.saveSession({ role: 'admin', id: idClean, name: 'Principal' }, false);
           HK.playSuccess();
           HK.navigateWithWalkthrough('./admin.html');
@@ -122,6 +117,7 @@
     }
 
     submitting = true;
+    if (kidCtrl) kidCtrl.celebrate();
     HK.setBtnLoading(submitBtn, true, 'Opening…');
     HK.saveSession({ role: 'admin', id: expectedId, name: 'Principal' }, false);
     HK.playSuccess();

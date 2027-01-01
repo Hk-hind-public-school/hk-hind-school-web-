@@ -22,6 +22,12 @@
   var busyActions = {};
   var userCalMonthIdx = null;
   var isFreshSignup = false;
+  var dashboardMounted = false;
+  var renderedSessionKey = '';
+  var activeKidCtrl = null;
+  function cleanupKid() {
+    if (activeKidCtrl) { try { activeKidCtrl.destroy(); } catch (e) {} activeKidCtrl = null; }
+  }
 
   function idCardHash(rec) {
     if (!rec) return '';
@@ -389,38 +395,119 @@
 
   function renderRoleAuth(root) {
     var r = selectedRole, isNew = entryMode === 'new';
+    cleanupKid();
+    var soundOn = HK.isSoundEnabled();
+    var idPlaceholder = r.kind === 'teacher' ? 'TCH01' : r.kind === 'driver' ? 'DRV01' : 'STF01';
+    var fieldLblStyle = 'display:block;margin-bottom:5px;font-size:11px;font-weight:800;letter-spacing:0.13em;text-transform:uppercase;color:#fde68a;';
+    var newFieldsHtml = isNew
+      ? '<div class="form-grid">' +
+          '<div><label for="ua-nm" style="' + fieldLblStyle + '">Full Name</label><input id="ua-nm" class="chalk-input" required placeholder="Your full name"/></div>' +
+          '<div><label for="ua-ph" style="' + fieldLblStyle + '">Phone</label><input id="ua-ph" class="chalk-input" placeholder="10-digit mobile"/></div>' +
+        '</div>' +
+        (r.kind === 'teacher'
+          ? '<div class="form-grid">' +
+              '<div><label for="ua-ex1" style="' + fieldLblStyle + '">Subject</label><input id="ua-ex1" class="chalk-input" placeholder="Hindi, Math"/></div>' +
+              '<div><label for="ua-ex2" style="' + fieldLblStyle + '">Classes</label><input id="ua-ex2" class="chalk-input" placeholder="e.g. 1 or 1, 2"/></div>' +
+            '</div>'
+          : r.kind === 'driver'
+            ? '<div class="form-grid">' +
+                '<div><label for="ua-ex1" style="' + fieldLblStyle + '">Bus No.</label><input id="ua-ex1" class="chalk-input" placeholder="UP 86 AB 1234"/></div>' +
+                '<div><label for="ua-ex2" style="' + fieldLblStyle + '">Route</label><input id="ua-ex2" class="chalk-input" placeholder="Bisawar – Vidhipur"/></div>' +
+              '</div>'
+            : '<div><label for="ua-ex1" style="' + fieldLblStyle + '">Duty / Shift</label><input id="ua-ex1" class="chalk-input" placeholder="Morning shift"/></div>')
+      : '';
+
     root.innerHTML =
       '<div class="container-narrow" style="padding:0;">' +
-        '<div class="flex-row" style="justify-content:space-between;margin-bottom:14px;">' +
+        '<div class="flex-row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:16px;">' +
           '<button type="button" id="bk-dr" class="btn btn-ghost btn-sm">← Back to Role Doors</button>' +
-          '<div class="tab-glide-bar light-pill round-pill" id="auth-mode-tabs">' +
-            '<button type="button" id="am-ex" class="tab-glide-btn' + (!isNew ? ' active' : '') + '">Existing</button>' +
-            '<button type="button" id="am-nw" class="tab-glide-btn' + (isNew ? ' active' : '') + '">New</button>' +
+          '<div class="flex-row" style="gap:8px;">' +
+            '<button type="button" id="ua-snd-btn" class="btn btn-ghost btn-sm">' + (soundOn ? '🔊 Sound On' : '🔇 Sound Off') + '</button>' +
+            '<div class="tab-glide-bar light-pill round-pill" id="auth-mode-tabs">' +
+              '<button type="button" id="am-ex" class="tab-glide-btn' + (!isNew ? ' active' : '') + '">Existing</button>' +
+              '<button type="button" id="am-nw" class="tab-glide-btn' + (isNew ? ' active' : '') + '">New</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
-        '<div class="t-panel space-y-4">' +
-          '<div style="text-align:center;">' +
-            (r.kind === 'driver' ? HK.schoolBusSVG('DRIVER LOGIN') : '<div style="font-size:36px;">' + r.icon + '</div>') +
-            '<h2 class="font-display" style="margin:8px 0 3px;font-size:24px;">' + HK.esc(r.name) + ' — ' + (isNew ? 'New Registration' : 'Sign In') + '</h2>' +
-            '<p style="margin:0;font-size:13px;opacity:0.74;">' + (isNew ? 'Register once — Principal office receives your profile immediately.' : 'Enter your Login ID and PIN to continue.') + '</p>' +
-          '</div>' +
-          '<form id="ra-form" class="space-y-3">' +
-            (isNew ? '<div class="form-grid"><div class="field"><label>Full Name</label><input id="ua-nm" class="input" required placeholder="Your full name"/></div><div class="field"><label>Phone</label><input id="ua-ph" class="input" placeholder="10-digit mobile"/></div></div>' +
-              (r.kind === 'teacher' ? '<div class="form-grid"><div class="field"><label>Subject</label><input id="ua-ex1" class="input" placeholder="Hindi, Math"/></div><div class="field"><label>Classes</label><input id="ua-ex2" class="input" placeholder="e.g. 1 or 1, 2"/></div></div>' :
-               r.kind === 'driver' ? '<div class="form-grid"><div class="field"><label>Bus No.</label><input id="ua-ex1" class="input" placeholder="UP 86 AB 1234"/></div><div class="field"><label>Route</label><input id="ua-ex2" class="input" placeholder="Bisawar – Vidhipur"/></div></div>' :
-               '<div class="field"><label>Duty / Shift</label><input id="ua-ex1" class="input" placeholder="Morning shift"/></div>') : '') +
-            '<div class="form-grid">' +
-              '<div class="field"><label>Login ID</label><input id="ua-id" class="input" required placeholder="' + (r.kind === 'teacher' ? 'TCH01' : r.kind === 'driver' ? 'DRV01' : 'STF01') + '"/></div>' +
-              '<div class="field"><label>PIN</label><input id="ua-pin" type="password" class="input" required placeholder="4+ digits"/></div>' +
+        '<div class="kid-chalk-stage animate-fade-up">' +
+          '<div id="usr-kid-mount">' + HK.kidPeekerMarkup('usr-kid') + '</div>' +
+          '<div class="chalkboard-frame" style="position:relative;width:100%;">' +
+            '<span class="chalk-bracket tl" aria-hidden="true"></span>' +
+            '<span class="chalk-bracket tr" aria-hidden="true"></span>' +
+            '<span class="chalk-bracket bl" aria-hidden="true"></span>' +
+            '<span class="chalk-bracket br" aria-hidden="true"></span>' +
+            '<div class="chalkboard-surface" style="padding-top:26px;padding-bottom:26px;">' +
+              '<div id="usr-doodles" aria-hidden="true">' + HK.chalkDoodlesSVG(r.kind) + '</div>' +
+              '<div class="chalk-board-body">' +
+                '<div style="text-align:center;margin-bottom:18px;">' +
+                  (r.kind === 'driver' ? '<div style="max-width:210px;margin:0 auto 6px;">' + HK.schoolBusSVG('DRIVER LOGIN') + '</div>' : '') +
+                  '<div style="font-size:11px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;color:#fde68a;margin-bottom:4px;">' + HK.esc(r.name) + ' Portal</div>' +
+                  '<h2 class="font-display" style="margin:0;font-size:26px;font-weight:700;color:#fff;">' + (isNew ? 'New Registration' : 'Sign In') + '</h2>' +
+                  '<p style="margin:6px 0 0;font-size:12.5px;color:rgba(209,250,229,0.82);">' + (isNew ? 'Register once — Principal office receives your profile immediately.' : 'Write your Login ID and PIN on the board to enter.') + '</p>' +
+                '</div>' +
+                '<form id="ra-form" class="space-y-3">' +
+                  newFieldsHtml +
+                  '<div class="form-grid">' +
+                    '<div><label for="ua-id" style="' + fieldLblStyle + '">Login ID</label><input id="ua-id" class="chalk-input" autocomplete="username" required placeholder="' + idPlaceholder + '"/></div>' +
+                    '<div>' +
+                      '<label for="ua-pin" style="' + fieldLblStyle + '">PIN</label>' +
+                      '<div style="position:relative;">' +
+                        '<input id="ua-pin" type="password" class="chalk-input" autocomplete="' + (isNew ? 'new-password' : 'current-password') + '" required placeholder="4+ digits" style="padding-right:60px;"/>' +
+                        '<button type="button" id="ua-pw-tog" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:#fde68a;font-size:12px;font-weight:700;cursor:pointer;padding:6px 8px;">Show</button>' +
+                      '</div>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div id="ua-err" class="hidden" style="border-radius:12px;border:1px solid rgba(253,164,175,0.6);background:rgba(225,29,72,0.22);padding:9px 12px;font-size:12px;font-weight:700;color:#ffe4e6;"></div>' +
+                  '<button type="submit" id="ra-submit" class="btn btn-gold" style="width:100%;padding:13px;font-size:14px;text-transform:uppercase;letter-spacing:0.08em;">' + (isNew ? 'Register & Enter →' : 'Sign In →') + '</button>' +
+                '</form>' +
+              '</div>' +
             '</div>' +
-            '<div id="ua-err" class="hidden" style="padding:9px 12px;border-radius:10px;background:#ffe4e6;color:#9f1239;font-size:12px;font-weight:700;"></div>' +
-            '<button type="submit" id="ra-submit" class="btn btn-primary" style="width:100%;padding:12px;">' + (isNew ? 'Register & Enter →' : 'Sign In →') + '</button>' +
-          '</form>' +
+            '<div class="chalk-tray">' +
+              '<div class="chalk-sticks">' +
+                '<span id="ua-tray-chalk" class="chalk-stick" style="width:38px;height:7px;background:#fff;"></span>' +
+                '<span class="chalk-stick" style="width:26px;height:7px;background:#fde68a;"></span>' +
+                '<span class="chalk-stick" style="width:22px;height:7px;background:#bae6fd;"></span>' +
+              '</div>' +
+              '<div class="chalk-duster">' +
+                '<span style="width:52px;height:11px;background:#a16207;display:block;"></span>' +
+                '<span style="width:10px;height:11px;background:#fef3c7;display:block;"></span>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div style="width:82%;max-width:440px;height:12px;margin:12px auto 0;border-radius:0 0 12px 12px;background:linear-gradient(90deg,#5c3618,#8b5a2b,#5c3618);opacity:0.65;"></div>' +
         '</div>' +
       '</div>';
 
     HK.initGlideTabs(document.getElementById('auth-mode-tabs'), 'auth-mode');
-    document.getElementById('bk-dr').onclick = function () { selectedRole = null; render(); };
+
+    var pinInp = document.getElementById('ua-pin');
+    var textInps = [
+      document.getElementById('ua-id'),
+      document.getElementById('ua-nm'),
+      document.getElementById('ua-ph'),
+      document.getElementById('ua-ex1'),
+      document.getElementById('ua-ex2'),
+    ].filter(Boolean);
+
+    activeKidCtrl = HK.bindKidMascot({
+      prefix: 'usr-kid',
+      textInputs: textInps,
+      passwordInputs: [pinInp],
+      chalkTrayEl: document.getElementById('ua-tray-chalk'),
+    });
+
+    document.getElementById('ua-pw-tog').onclick = function () {
+      var show = pinInp.type === 'password';
+      pinInp.type = show ? 'text' : 'password';
+      this.textContent = show ? 'Hide' : 'Show';
+      if (activeKidCtrl) activeKidCtrl.onTogglePassword();
+    };
+    document.getElementById('ua-snd-btn').onclick = function () {
+      HK.setSoundEnabled(!HK.isSoundEnabled());
+      this.textContent = HK.isSoundEnabled() ? '🔊 Sound On' : '🔇 Sound Off';
+    };
+
+    document.getElementById('bk-dr').onclick = function () { cleanupKid(); selectedRole = null; render(); };
     document.getElementById('am-ex').onclick = function () { entryMode = 'existing'; render(); };
     document.getElementById('am-nw').onclick = function () { entryMode = 'new'; render(); };
     document.getElementById('ra-form').onsubmit = function (e) {
@@ -451,11 +538,13 @@
             err.classList.remove('hidden');
             return;
           }
+          if (activeKidCtrl) activeKidCtrl.celebrate();
           session = r.kind === 'custom' ? { role: 'custom', roleId: r.roleId, roleName: r.name, id: id, staffId: uidC, name: nm } : { role: r.kind, id: id, staffId: uidC, name: nm };
           popupDismissedThisSession = false;
           isFreshSignup = true;
+          dashboardMounted = false;
           HK.saveSession(session); HK.playSuccess(); HK.toast('Registered! Your ID Card is ready below.', 'ok');
-          render(); maybeShowFirstLoginPopup();
+          cleanupKid(); render(); maybeShowFirstLoginPopup();
         });
         return;
       }
@@ -471,14 +560,16 @@
         : db.customStaff.find(function (c) { return c.id === mId && c.roleId === r.roleId; });
       if (!rec) { err.textContent = 'This ID does not belong to ' + r.name + '.'; err.classList.remove('hidden'); return; }
       busyActions.roleAuth = true;
+      if (activeKidCtrl) activeKidCtrl.celebrate();
       HK.setBtnLoading(btn, true, 'Signing in…');
       session = r.kind === 'custom' ? { role: 'custom', roleId: r.roleId, roleName: r.name, id: rec.id, staffId: uidC, name: rec.name } : { role: r.kind, id: rec.id, staffId: uidC, name: rec.name };
       popupDismissedThisSession = false;
+      dashboardMounted = false;
       HK.saveSession(session); HK.playSuccess();
       setTimeout(function () {
         busyActions.roleAuth = false;
-        render(); maybeShowFirstLoginPopup();
-      }, 120);
+        cleanupKid(); render(); maybeShowFirstLoginPopup();
+      }, 140);
     };
   }
 
@@ -499,21 +590,15 @@
     if (i) i.onchange = function () { onChange(this.value || HK.todayISO()); };
   }
 
-  /* ── Main Dashboard Shell (Refined Non-AI Craftsmanship) ── */
-  function renderDashboard(root) {
-    var perms = currentPerms(), st = HK.getClockState(db.settings);
+  /* ── Main Dashboard Shell (Zero-Shake In-Place Tab Switching) ── */
+  function buildStatusGridInner() {
+    var st = HK.getClockState(db.settings);
     var today = HK.todayISO();
-    var myClasses = getMyClasses();
-    if (!attCls || myClasses.indexOf(attCls) === -1) attCls = myClasses[0];
-    if (!diaryCls || myClasses.indexOf(diaryCls) === -1) diaryCls = myClasses[0];
-    if (!stuFilterCls || myClasses.indexOf(stuFilterCls) === -1) stuFilterCls = myClasses[0];
-
     var todayLeave = HK.getApprovedLeave(db, session.id, today);
     var todayStatus = getSelfAtt(today);
     var stamp = (db.stamps[today] && db.stamps[today][session.id]) || null;
     var isHalfWindow = st.curMin > st.cutoffMin;
 
-    // 1. Today's Attendance Status Card
     var attSquareHtml = '';
     if (todayLeave) {
       attSquareHtml =
@@ -547,7 +632,6 @@
         '</div>';
     }
 
-    // 2. Personal Leave-Approved Alert (only visible to this teacher for 24h)
     var lvAlert = getOneDayApprovedLeaveAlert();
     var lvAlertSquare = lvAlert
       ? '<div class="t-status-card state-lv-ok">' +
@@ -558,7 +642,6 @@
         '</div>'
       : '';
 
-    // 3. Active Public Notice Card (hidden when none active)
     var activeNotices = getActiveHomeNotices();
     var noticeSquare = activeNotices.length
       ? '<div class="t-status-card state-notice">' +
@@ -569,7 +652,70 @@
         '</div>'
       : '';
 
-    // Tabs tailored by role (Teacher, Driver, or any General Added Staff Role)
+    return attSquareHtml + lvAlertSquare + noticeSquare;
+  }
+
+  function bindStatusGridActions() {
+    var sg = document.getElementById('u-status-grid');
+    if (!sg) return;
+    sg.querySelectorAll('[data-sq-att]').forEach(function (b) {
+      b.onclick = function () { markSelfAttOnce(b.getAttribute('data-sq-att'), b); };
+    });
+    var glv = document.getElementById('go-lv-tab'); if (glv) glv.onclick = function () { switchUserTab('leave'); };
+    var gnt = document.getElementById('go-nt-tab'); if (gnt) gnt.onclick = function () { switchUserTab('notices'); };
+  }
+
+  function renderActiveTabPanel() {
+    var p = document.getElementById('u-panel');
+    if (!p) return;
+    if (userTab === 'self') renderMyAttendanceCalendar(p);
+    else if (userTab === 'class_att') renderClassAtt(p);
+    else if (userTab === 'diary') renderDiary(p);
+    else if (userTab === 'planner') renderTeacherPlanner(p);
+    else if (userTab === 'bus_duty') renderDriverBusDuty(p);
+    else if (userTab === 'staff_duty') renderGeneralStaffDuty(p);
+    else if (userTab === 'notices') renderNotices(p);
+    else if (userTab === 'leave') renderLeave(p);
+    else if (userTab === 'calendar') renderYearlyCalendar(p);
+    else if (userTab === 'students') renderStudents(p);
+    else if (userTab === 'settings') renderSettings(p);
+  }
+
+  function switchUserTab(nextTab) {
+    if (!nextTab) return;
+    userTab = nextTab;
+    var tabBar = document.getElementById('teacher-main-tabs');
+    if (tabBar) {
+      tabBar.querySelectorAll('.tab-glide-btn').forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-ut') === userTab);
+      });
+      HK.initGlideTabs(tabBar, 'teacher-tabs');
+    }
+    renderActiveTabPanel();
+  }
+
+  function renderDashboard(root) {
+    cleanupKid();
+    var perms = currentPerms(), st = HK.getClockState(db.settings);
+    var today = HK.todayISO();
+    var myClasses = getMyClasses();
+    if (!attCls || myClasses.indexOf(attCls) === -1) attCls = myClasses[0];
+    if (!diaryCls || myClasses.indexOf(diaryCls) === -1) diaryCls = myClasses[0];
+    if (!stuFilterCls || myClasses.indexOf(stuFilterCls) === -1) stuFilterCls = myClasses[0];
+
+    var rec = getMyRecord();
+    var displayName = (rec && rec.name) || session.name;
+
+    // Fast in-place refresh when dashboard is already mounted for this user (NO tab bar teardown / NO shake!)
+    if (dashboardMounted && renderedSessionKey === session.id && document.getElementById('teacher-main-tabs') && document.getElementById('u-panel')) {
+      var ht = document.getElementById('u-hero-title');
+      if (ht) ht.textContent = st.greeting + ', ' + displayName;
+      var sg = document.getElementById('u-status-grid');
+      if (sg) { sg.innerHTML = buildStatusGridInner(); bindStatusGridActions(); }
+      switchUserTab(userTab);
+      return;
+    }
+
     var tabs = [{ id: 'self', label: 'My Attendance', ic: 'calendar' }];
     if (perms.canMarkStudents) tabs.push({ id: 'class_att', label: 'Class Attendance', ic: 'check' });
     if (perms.canUploadDiary) tabs.push({ id: 'diary', label: 'Class Diary', ic: 'book' });
@@ -592,8 +738,6 @@
         '<div style="flex:1 1 260px;">' + HK.schoolBusSVG(driverRec.vehicle || driverRec.route || 'SCHOOL BUS') + '</div>' +
       '</div></section>' : '';
 
-    var rec = getMyRecord();
-    var displayName = (rec && rec.name) || session.name;
     var showUpdateBar = shouldShowIdUpdateBanner(rec);
 
     var idFooterHtml =
@@ -624,7 +768,7 @@
         '<section class="t-hero">' +
           '<div style="min-width:0;flex:1 1 240px;">' +
             '<div class="t-hero-meta">' + HK.fmtDayLabel(today) + ' · ' + HK.esc(myClassBadgeText()) + '</div>' +
-            '<h1 class="t-hero-title">' + st.greeting + ', ' + HK.esc(displayName) + '</h1>' +
+            '<h1 id="u-hero-title" class="t-hero-title">' + st.greeting + ', ' + HK.esc(displayName) + '</h1>' +
             '<p class="t-hero-sub">ID ' + HK.esc(session.staffId) + (rec && rec.subject ? ' · ' + HK.esc(rec.subject) : '') + '</p>' +
           '</div>' +
           '<div class="t-hero-actions">' +
@@ -632,7 +776,7 @@
             '<button type="button" id="u-out" class="t-logout-btn">' + HK.uiIcon('logout', 14) + '<span>Sign Out</span></button>' +
           '</div>' +
         '</section>' +
-        '<section class="t-status-grid">' + attSquareHtml + lvAlertSquare + noticeSquare + '</section>' +
+        '<section id="u-status-grid" class="t-status-grid">' + buildStatusGridInner() + '</section>' +
         driverCard +
         '<nav class="tab-glide-bar full-row" id="teacher-main-tabs">' + tabs.map(function (t) {
           return '<button type="button" class="tab-glide-btn' + (userTab === t.id ? ' active' : '') + '" data-ut="' + t.id + '">' +
@@ -640,13 +784,17 @@
         }).join('') + '</nav>' +
         '<div id="u-panel"></div>' +
         idFooterHtml +
-        updateBarHtml +
+        '<div id="u-idc-bar-slot">' + updateBarHtml + '</div>' +
       '</div>';
 
+    dashboardMounted = true;
+    renderedSessionKey = session.id;
+
     HK.initGlideTabs(document.getElementById('teacher-main-tabs'), 'teacher-tabs');
+    bindStatusGridActions();
 
     document.getElementById('u-out').onclick = function () {
-      HK.clearSession(); session = null; selectedRole = null; popupDismissedThisSession = false; isFreshSignup = false; render();
+      HK.clearSession(); session = null; selectedRole = null; popupDismissedThisSession = false; isFreshSignup = false; dashboardMounted = false; renderedSessionKey = ''; render();
     };
     document.getElementById('open-my-idc').onclick = function () { openIdCardModal({ clearBanner: true }); };
     var bv = document.getElementById('idc-bar-view');
@@ -654,27 +802,11 @@
     var bx = document.getElementById('idc-bar-x');
     if (bx) bx.onclick = function () { dismissIdUpdateBanner(rec); };
 
-    root.querySelectorAll('[data-sq-att]').forEach(function (b) {
-      b.onclick = function () { markSelfAttOnce(b.getAttribute('data-sq-att'), b); };
-    });
-    var glv = document.getElementById('go-lv-tab'); if (glv) glv.onclick = function () { userTab = 'leave'; render(); };
-    var gnt = document.getElementById('go-nt-tab'); if (gnt) gnt.onclick = function () { userTab = 'notices'; render(); };
     root.querySelectorAll('[data-ut]').forEach(function (b) {
-      b.onclick = function () { userTab = b.getAttribute('data-ut'); render(); };
+      b.onclick = function () { switchUserTab(b.getAttribute('data-ut')); };
     });
 
-    var p = document.getElementById('u-panel');
-    if (userTab === 'self') renderMyAttendanceCalendar(p);
-    else if (userTab === 'class_att') renderClassAtt(p);
-    else if (userTab === 'diary') renderDiary(p);
-    else if (userTab === 'planner') renderTeacherPlanner(p);
-    else if (userTab === 'bus_duty') renderDriverBusDuty(p);
-    else if (userTab === 'staff_duty') renderGeneralStaffDuty(p);
-    else if (userTab === 'notices') renderNotices(p);
-    else if (userTab === 'leave') renderLeave(p);
-    else if (userTab === 'calendar') renderYearlyCalendar(p);
-    else if (userTab === 'students') renderStudents(p);
-    else if (userTab === 'settings') renderSettings(p);
+    renderActiveTabPanel();
   }
 
   /* ── 1. My Attendance (Clean Month Calendar + Tabular Summary Strip) ── */
@@ -893,7 +1025,7 @@
     };
 
     p.querySelectorAll('[data-del-dp]').forEach(function (b) {
-      b.onclick = function () {
+      HK.bindHoldToDelete(b, function () {
         var pid = b.getAttribute('data-del-dp');
         if (busyActions['dp_' + pid]) return;
         busyActions['dp_' + pid] = true;
@@ -905,7 +1037,7 @@
             cacheNow(); HK.toast('Deleted', 'ok'); renderDiary(p);
           } else HK.setBtnLoading(b, false);
         });
-      };
+      });
     });
   }
 
@@ -1040,7 +1172,10 @@
       saveSlices({ tt: db.tt }, 'Period added!', document.getElementById('tt-save'), 'Saving…').then(function () { busyActions.ttAdd = false; renderTeacherPlanner(p); });
     };
     p.querySelectorAll('[data-del-tt]').forEach(function (b) {
-      b.onclick = function () { db.tt = db.tt.filter(function (x) { return x.id !== b.getAttribute('data-del-tt'); }); saveSlices({ tt: db.tt }, 'Removed').then(function () { renderTeacherPlanner(p); }); };
+      HK.bindHoldToDelete(b, function () {
+        db.tt = db.tt.filter(function (x) { return x.id !== b.getAttribute('data-del-tt'); });
+        saveSlices({ tt: db.tt }, 'Removed').then(function () { renderTeacherPlanner(p); });
+      });
     });
     document.getElementById('pl-form').onsubmit = function (e) {
       e.preventDefault();
@@ -1057,7 +1192,10 @@
       };
     });
     p.querySelectorAll('[data-del-pl]').forEach(function (b) {
-      b.onclick = function (e) { e.preventDefault(); db.plan = db.plan.filter(function (x) { return x.id !== b.getAttribute('data-del-pl'); }); saveSlices({ plan: db.plan }, 'Deleted').then(function () { renderTeacherPlanner(p); }); };
+      HK.bindHoldToDelete(b, function () {
+        db.plan = db.plan.filter(function (x) { return x.id !== b.getAttribute('data-del-pl'); });
+        saveSlices({ plan: db.plan }, 'Deleted').then(function () { renderTeacherPlanner(p); });
+      }, { ms: 700, label: '…' });
     });
   }
 
@@ -1507,7 +1645,7 @@
   function render() {
     var root = document.getElementById('user-root');
     if (session) renderDashboard(root);
-    else renderLobby(root);
+    else { dashboardMounted = false; renderedSessionKey = ''; cleanupKid(); renderLobby(root); }
   }
 
   HK.renderHeader('hk-header', { settings: db.settings });
@@ -1523,7 +1661,24 @@
       var modalOpen = document.getElementById('user-modal-root') && document.getElementById('user-modal-root').children.length > 0;
       var activeTag = document.activeElement ? document.activeElement.tagName : '';
       var anyBusy = Object.keys(busyActions).some(function (k) { return busyActions[k]; });
-      if (!modalOpen && !anyBusy && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
+      var editing = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+      if (modalOpen || anyBusy || editing) return;
+
+      // Never rebuild the peeking-kid chalkboard while user is on the role sign-in/signup screen
+      if (!session && selectedRole) return;
+
+      if (session && dashboardMounted && renderedSessionKey === session.id) {
+        // Soft in-place update without tearing down #teacher-main-tabs
+        var st = HK.getClockState(db.settings);
+        var rec = getMyRecord();
+        var ht = document.getElementById('u-hero-title');
+        if (ht) ht.textContent = st.greeting + ', ' + ((rec && rec.name) || session.name);
+        var sg = document.getElementById('u-status-grid');
+        if (sg) { sg.innerHTML = buildStatusGridInner(); bindStatusGridActions(); }
+        if (userTab !== 'class_att' && userTab !== 'settings' && userTab !== 'diary' && userTab !== 'calendar') {
+          renderActiveTabPanel();
+        }
+      } else {
         render();
       }
       maybeShowFirstLoginPopup();

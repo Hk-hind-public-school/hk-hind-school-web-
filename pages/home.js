@@ -17,19 +17,20 @@
     var startT = db.settings.startTime || '08:00';
     var lockT = db.settings.lock || '15:00';
 
-    document.getElementById('campus-heading').textContent = isSunday
-      ? 'Sunday Holiday'
-      : isClosed
-      ? 'School Gates Closed'
-      : st.status === 'half'
-      ? 'School Open · Half-Day Window'
-      : 'School Open & In Session';
-    document.getElementById('campus-hours').textContent = isSunday ? 'Weekly Off' : startT + ' – ' + lockT;
-    document.getElementById('campus-sub').textContent = isSunday
-      ? 'Enjoy your Sunday'
-      : isClosed
-      ? 'Gates closed · Lights on 6 PM – 6 AM'
-      : 'Classes running · Lights auto 6 PM – 6 AM';
+    var headingEl = document.getElementById('campus-heading');
+    var hoursEl = document.getElementById('campus-hours');
+    if (headingEl) {
+      headingEl.textContent = isSunday
+        ? 'Sunday Holiday'
+        : isClosed
+        ? 'School Closed'
+        : st.status === 'half'
+        ? 'Half-Day Session'
+        : 'School Open';
+    }
+    if (hoursEl) {
+      hoursEl.textContent = isSunday ? 'Weekly Off' : startT + ' – ' + lockT;
+    }
   }
 
   function renderBlackboard(st) {
