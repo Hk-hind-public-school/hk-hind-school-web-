@@ -20,6 +20,86 @@
   var myCalMonth = new Date().getMonth();
   var popupDismissedThisSession = false;
   var busyActions = {};
+  var userCalMonthIdx = null;
+  var isFreshSignup = false;
+
+  function idCardHash(rec) {
+    if (!rec) return '';
+    return [rec.name || '', rec.phone || '', rec.subject || '', rec.classes || '', rec.qualification || '', rec.vehicle || '', rec.route || '', rec.duty || '', rec.gender || '', rec.bloodGroup || ''].join('|');
+  }
+
+  function idVerKey() { return 'hk_id_seen_' + (session ? session.id : 'x'); }
+  function idDirtyKey() { return 'hk_id_dirty_' + (session ? session.id : 'x'); }
+
+  function markIdCardUpdatedIfChanged(oldHash, rec) {
+    var newHash = idCardHash(rec);
+    if (newHash !== oldHash) {
+      try { localStorage.setItem(idDirtyKey(), newHash); } catch (e) {}
+    }
+  }
+
+  function shouldShowIdUpdateBanner(rec) {
+    if (!session || !rec) return false;
+    try {
+      var dirty = localStorage.getItem(idDirtyKey());
+      var seen = localStorage.getItem(idVerKey());
+      return !!dirty && dirty !== seen;
+    } catch (e) { return false; }
+  }
+
+  function dismissIdUpdateBanner(rec) {
+    try {
+      var dirty = localStorage.getItem(idDirtyKey()) || idCardHash(rec);
+      localStorage.setItem(idVerKey(), dirty);
+      localStorage.removeItem(idDirtyKey());
+    } catch (e) {}
+    var bar = document.getElementById('idc-update-bar');
+    if (bar) bar.remove();
+  }
+
+  function openIdCardModal(opts) {
+    opts = opts || {};
+    var rec = getMyRecord() || { name: session.name };
+    var cred = (db.auth.staff && db.auth.staff[session.id]) || {};
+    var roleName = session.role === 'teacher' ? 'Teacher' : session.role === 'driver' ? 'School Driver' : (session.roleName || 'Staff Member');
+    var cardOpts = {
+      kind: session.role,
+      roleName: roleName,
+      staffId: cred.id || session.staffId,
+      schoolName: (db.settings && db.settings.schoolName) || 'H.K. Hind Public School',
+    };
+    var mr = document.getElementById('user-modal-root');
+    if (!mr) return;
+    if (opts.clearBanner) dismissIdUpdateBanner(rec);
+    isFreshSignup = false;
+    mr.innerHTML =
+      '<div class="modal-backdrop" id="idc-modal">' +
+        '<div class="modal-box space-y-4" style="max-width:420px;background:rgba(255,255,255,0.96);text-align:center;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+            '<strong class="font-display" style="font-size:19px;color:#072754;">Official ID Card</strong>' +
+            '<button type="button" id="idc-close" class="btn btn-ghost btn-sm">Close</button>' +
+          '</div>' +
+          HK.staffIdCardHtml(rec, cardOpts) +
+          '<div class="flex-row" style="justify-content:center;gap:10px;">' +
+            '<button type="button" id="idc-dl-btn" class="btn btn-primary">' + HK.uiIcon('download', 15) + '<span>Download ID Card</span></button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    document.getElementById('idc-close').onclick = function () { mr.innerHTML = ''; };
+    document.getElementById('idc-modal').onclick = function (e) { if (e.target.id === 'idc-modal') mr.innerHTML = ''; };
+    document.getElementById('idc-dl-btn').onclick = function () {
+      var dlBtn = this;
+      HK.setBtnLoading(dlBtn, true, 'Generating…');
+      dismissIdUpdateBanner(rec);
+      HK.downloadIdCardPng(rec, cardOpts).then(function () {
+        HK.setBtnLoading(dlBtn, false);
+      }).catch(function () {
+        HK.setBtnLoading(dlBtn, false);
+        HK.toast('Could not download right now.', 'err');
+      });
+    };
+  }
 
   function cacheNow() {
     if (HK_DB.setCachedDB) HK_DB.setCachedDB(db, true);
@@ -373,7 +453,8 @@
           }
           session = r.kind === 'custom' ? { role: 'custom', roleId: r.roleId, roleName: r.name, id: id, staffId: uidC, name: nm } : { role: r.kind, id: id, staffId: uidC, name: nm };
           popupDismissedThisSession = false;
-          HK.saveSession(session, true); HK.playSuccess(); HK.toast('Registered successfully!', 'ok');
+          isFreshSignup = true;
+          HK.saveSession(session); HK.playSuccess(); HK.toast('Registered! Your ID Card is ready below.', 'ok');
           render(); maybeShowFirstLoginPopup();
         });
         return;
@@ -393,7 +474,7 @@
       HK.setBtnLoading(btn, true, 'Signing in…');
       session = r.kind === 'custom' ? { role: 'custom', roleId: r.roleId, roleName: r.name, id: rec.id, staffId: uidC, name: rec.name } : { role: r.kind, id: rec.id, staffId: uidC, name: rec.name };
       popupDismissedThisSession = false;
-      HK.saveSession(session, true); HK.playSuccess();
+      HK.saveSession(session); HK.playSuccess();
       setTimeout(function () {
         busyActions.roleAuth = false;
         render(); maybeShowFirstLoginPopup();
@@ -488,10 +569,13 @@
         '</div>'
       : '';
 
-    // All 8 tabs with crisp monoline icons (no emoji scatter)
+    // Tabs tailored by role (Teacher, Driver, or any General Added Staff Role)
     var tabs = [{ id: 'self', label: 'My Attendance', ic: 'calendar' }];
     if (perms.canMarkStudents) tabs.push({ id: 'class_att', label: 'Class Attendance', ic: 'check' });
     if (perms.canUploadDiary) tabs.push({ id: 'diary', label: 'Class Diary', ic: 'book' });
+    if (session.role === 'teacher') tabs.push({ id: 'planner', label: 'Planner', ic: 'clipboard' });
+    if (session.role === 'driver') tabs.push({ id: 'bus_duty', label: 'Bus Duty', ic: 'bus' });
+    if (session.role === 'custom') tabs.push({ id: 'staff_duty', label: 'Duty & Logs', ic: 'clipboard' });
     tabs.push({ id: 'notices', label: 'Notices', ic: 'bell' });
     tabs.push({ id: 'leave', label: 'Leave', ic: 'clock' });
     tabs.push({ id: 'calendar', label: 'Calendar', ic: 'calendar' });
@@ -510,6 +594,30 @@
 
     var rec = getMyRecord();
     var displayName = (rec && rec.name) || session.name;
+    var showUpdateBar = shouldShowIdUpdateBanner(rec);
+
+    var idFooterHtml =
+      '<section class="idc-footer-cta">' +
+        '<div style="min-width:0;flex:1 1 220px;">' +
+          '<div style="font-size:11.5px;font-weight:700;color:#fde68a;letter-spacing:0.08em;">' + (isFreshSignup ? 'Welcome · New Staff ID Ready' : 'Official School Identity') + '</div>' +
+          '<div class="font-display" style="font-size:20px;font-weight:700;margin-top:2px;">Your Digital School ID Card</div>' +
+          '<div style="font-size:12.5px;opacity:0.84;margin-top:2px;">With school crest, role badge &amp; downloadable card image.</div>' +
+        '</div>' +
+        '<button type="button" id="open-my-idc" class="btn btn-gold">' + HK.uiIcon('idcard', 16) + '<span>View Your ID Card</span></button>' +
+      '</section>';
+
+    var updateBarHtml = showUpdateBar
+      ? '<div id="idc-update-bar" class="idc-update-bar">' +
+          '<div style="min-width:0;flex:1 1 200px;">' +
+            '<strong style="font-size:13px;display:block;">Download your new ID card</strong>' +
+            '<span style="font-size:11.5px;opacity:0.82;">Your details were updated. Save your fresh card once.</span>' +
+          '</div>' +
+          '<div class="flex-row" style="gap:6px;">' +
+            '<button type="button" id="idc-bar-view" class="btn btn-gold btn-sm">View &amp; Download</button>' +
+            '<button type="button" id="idc-bar-x" class="btn btn-ghost btn-sm" style="color:#fff;border-color:rgba(255,255,255,0.28);">Dismiss</button>' +
+          '</div>' +
+        '</div>'
+      : '';
 
     root.innerHTML =
       '<div class="space-y-4">' +
@@ -531,13 +639,21 @@
             HK.uiIcon(t.ic, 14) + '<span>' + t.label + '</span></button>';
         }).join('') + '</nav>' +
         '<div id="u-panel"></div>' +
+        idFooterHtml +
+        updateBarHtml +
       '</div>';
 
     HK.initGlideTabs(document.getElementById('teacher-main-tabs'), 'teacher-tabs');
 
     document.getElementById('u-out').onclick = function () {
-      HK.clearSession(); session = null; selectedRole = null; popupDismissedThisSession = false; render();
+      HK.clearSession(); session = null; selectedRole = null; popupDismissedThisSession = false; isFreshSignup = false; render();
     };
+    document.getElementById('open-my-idc').onclick = function () { openIdCardModal({ clearBanner: true }); };
+    var bv = document.getElementById('idc-bar-view');
+    if (bv) bv.onclick = function () { openIdCardModal({ clearBanner: true }); };
+    var bx = document.getElementById('idc-bar-x');
+    if (bx) bx.onclick = function () { dismissIdUpdateBanner(rec); };
+
     root.querySelectorAll('[data-sq-att]').forEach(function (b) {
       b.onclick = function () { markSelfAttOnce(b.getAttribute('data-sq-att'), b); };
     });
@@ -551,6 +667,9 @@
     if (userTab === 'self') renderMyAttendanceCalendar(p);
     else if (userTab === 'class_att') renderClassAtt(p);
     else if (userTab === 'diary') renderDiary(p);
+    else if (userTab === 'planner') renderTeacherPlanner(p);
+    else if (userTab === 'bus_duty') renderDriverBusDuty(p);
+    else if (userTab === 'staff_duty') renderGeneralStaffDuty(p);
     else if (userTab === 'notices') renderNotices(p);
     else if (userTab === 'leave') renderLeave(p);
     else if (userTab === 'calendar') renderYearlyCalendar(p);
@@ -858,52 +977,249 @@
     };
   }
 
-  /* ── 6. Yearly Calendar (Apr 2027 – Mar 2028) ── */
-  function renderYearlyCalendar(p) {
-    var entries = db.cal && db.cal.length ? db.cal : HK_DB.buildOptional2027Calendar();
-    var byDate = {};
-    entries.forEach(function (ev) { if (!byDate[ev.date]) byDate[ev.date] = []; byDate[ev.date].push(ev); });
-
-    var monthsHtml = '';
-    for (var i = 0; i < 12; i++) {
-      var m = (3 + i) % 12, y = i < 9 ? 2027 : 2028;
-      var firstDow = new Date(y, m, 1).getDay();
-      var daysCount = new Date(y, m + 1, 0).getDate();
-      var prefix = y + '-' + HK.pad(m + 1) + '-';
-      var cells = [], monthEvents = [], seen = {};
-      for (var b = 0; b < firstDow; b++) cells.push('<div class="cal-day-cell empty"></div>');
-      for (var d = 1; d <= daysCount; d++) {
-        var iso = prefix + HK.pad(d);
-        var evs = byDate[iso] || [];
-        var isSun = new Date(y, m, d).getDay() === 0;
-        cells.push('<div class="cal-day-cell tabular-nums ' + (evs.length ? evs[0].type : isSun ? 'sun' : '') + '">' + d + '</div>');
-        evs.forEach(function (ev) {
-          var key = ev.name + '|' + ev.type;
-          if (ev.type === 'exam' && seen[key]) return;
-          seen[key] = true; monthEvents.push(ev);
-        });
-      }
-      monthsHtml += '<article class="cal-month-card">' +
-        '<div class="cal-month-head"><span class="cal-month-title">' + HK.MONS_FULL[m] + ' ' + y + '</span><span style="font-size:12px;font-weight:700;opacity:0.65;">' + monthEvents.length + '</span></div>' +
-        '<div><div class="att-cal-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div><div class="att-cal-grid">' + cells.join('') + '</div></div>' +
-        (monthEvents.length ? '<div class="cal-fest-list">' + monthEvents.map(function (ev) {
-          return '<div class="cal-fest-row">' + HK.festivalGraphic(ev.name, ev.type) +
-            '<div style="min-width:0;flex:1;"><div style="font-weight:700;line-height:1.2;">' + HK.esc(ev.name) + '</div><div style="font-size:10.5px;opacity:0.7;">' + HK.fmtDate(ev.date) + ' · ' + HK.esc(ev.type) + '</div></div></div>';
-        }).join('') + '</div>' : '<div style="font-size:11.5px;opacity:0.6;text-align:center;padding:4px 0;">Regular school days</div>') +
-      '</article>';
-    }
+  /* ── 5B. Teacher Planner: Timetable, Lesson Notes & Syllabus Tracker ── */
+  function renderTeacherPlanner(p) {
+    var myClasses = getMyClasses();
+    var myPlans = (db.plan || []).filter(function (x) { return x.teacherId === session.id; });
+    var myPeriods = (db.tt || []).filter(function (x) { return x.teacherId === session.id; });
+    var clsKey = myClasses[0];
+    var sylList = (db.syl && db.syl[clsKey]) || [];
 
     p.innerHTML =
       '<div class="space-y-4">' +
-        '<section class="t-panel"><div class="panel-head" style="margin-bottom:8px;"><h2 class="panel-title">Yearly Calendar (Apr 2027 – Mar 2028)</h2></div>' +
-        '<div class="flex-row" style="font-size:12px;font-weight:600;gap:14px;">' +
-          '<span><i class="leg-dot" style="background:#d1fae5;border:1px solid #6ee7b7;"></i>Holiday / Festival</span>' +
-          '<span><i class="leg-dot" style="background:#ffe4e6;border:1px solid #fda4af;"></i>Exam</span>' +
-          '<span><i class="leg-dot" style="background:#dbeafe;border:1px solid #93c5fd;"></i>Event / Function</span>' +
-          '<span><i class="leg-dot" style="background:#fee2e2;border:1px solid #fca5a5;"></i>Sunday</span>' +
-        '</div></section>' +
-        '<section class="cal-months-grid">' + monthsHtml + '</section>' +
+        '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">Today\'s Timetable / Periods</h2>' +
+          '<form id="tt-form" class="form-grid">' +
+            '<div class="field"><label>Period / Time</label><input id="tt-time" class="input" required placeholder="e.g. 1st · 08:30 AM"/></div>' +
+            '<div class="field"><label>Class</label><select id="tt-cls" class="select">' + myClasses.map(function (c) { return '<option value="' + c + '">' + HK.clsLabel(c) + '</option>'; }).join('') + '</select></div>' +
+            '<div class="field"><label>Subject</label><input id="tt-sub" class="input" required placeholder="e.g. Mathematics"/></div>' +
+            '<div class="field" style="justify-content:flex-end;"><button type="submit" id="tt-save" class="btn btn-primary">+ Add Period</button></div>' +
+          '</form>' +
+          (myPeriods.length ? '<div>' + myPeriods.map(function (pr) {
+            return '<div class="t-student-row">' +
+              '<div><strong>' + HK.esc(pr.time) + '</strong><div style="font-size:12.5px;opacity:0.74;">' + HK.clsLabel(pr.cls) + ' · ' + HK.esc(pr.subject) + '</div></div>' +
+              '<button type="button" class="btn btn-danger btn-sm" data-del-tt="' + HK.esc(pr.id) + '">Remove</button>' +
+            '</div>';
+          }).join('') + '</div>' : '<div class="empty-state">No periods added yet. Save your daily class schedule above.</div>') +
+        '</section>' +
+        '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">Lesson Notes &amp; Quick Tasks</h2>' +
+          '<form id="pl-form" class="form-grid">' +
+            '<div class="field"><label>Date</label><input id="pl-dt" type="date" class="input" value="' + HK.todayISO() + '"/></div>' +
+            '<div class="field"><label>Class</label><select id="pl-cls" class="select">' + myClasses.map(function (c) { return '<option value="' + c + '">' + HK.clsLabel(c) + '</option>'; }).join('') + '</select></div>' +
+            '<div class="field" style="grid-column:1 / -1;"><label>Topic / Teaching Note</label><input id="pl-note" class="input" required placeholder="e.g. Complete Ch-4 exercises &amp; conduct oral test"/></div>' +
+            '<div class="field"><button type="submit" id="pl-save" class="btn btn-gold">Save Lesson Note</button></div>' +
+          '</form>' +
+          (myPlans.length ? '<div class="space-y-2">' + myPlans.map(function (pl) {
+            return '<label class="duty-check-row' + (pl.done ? ' done' : '') + '">' +
+              '<input type="checkbox" data-tog-pl="' + HK.esc(pl.id) + '"' + (pl.done ? ' checked' : '') + '/>' +
+              '<span style="flex:1;min-width:0;"><strong>' + HK.esc(pl.note) + '</strong><small style="display:block;opacity:0.7;">' + HK.fmtDate(pl.date) + ' · ' + HK.clsLabel(pl.cls) + '</small></span>' +
+              '<button type="button" class="btn btn-danger btn-sm" data-del-pl="' + HK.esc(pl.id) + '">×</button>' +
+            '</label>';
+          }).join('') + '</div>' : '<div class="empty-state">No lesson notes yet. Plan your next class above.</div>') +
+        '</section>' +
+        (sylList.length ? '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">Syllabus Snapshot (' + HK.clsLabel(clsKey) + ')</h2>' +
+          sylList.map(function (s) {
+            var chs = s.chapters || [];
+            var done = chs.filter(function (c) { return c.done || c.status === 'done'; }).length;
+            var pct = chs.length ? Math.round((done / chs.length) * 100) : 0;
+            return '<div style="padding:8px 0;border-bottom:1px solid rgba(7,39,84,0.08);">' +
+              '<div style="display:flex;justify-content:space-between;font-size:13.5px;font-weight:700;"><span>' + HK.esc(s.subject) + '</span><span class="tabular-nums">' + done + '/' + chs.length + ' (' + pct + '%)</span></div>' +
+              '<div style="height:7px;border-radius:99px;background:rgba(7,39,84,0.1);margin-top:5px;overflow:hidden;"><div style="height:100%;width:' + pct + '%;background:#059669;border-radius:99px;"></div></div>' +
+            '</div>';
+          }).join('') +
+        '</section>' : '') +
       '</div>';
+
+    document.getElementById('tt-form').onsubmit = function (e) {
+      e.preventDefault();
+      if (busyActions.ttAdd) return;
+      busyActions.ttAdd = true;
+      db.tt.push({ id: HK.uid('tt'), teacherId: session.id, time: document.getElementById('tt-time').value.trim(), cls: document.getElementById('tt-cls').value, subject: document.getElementById('tt-sub').value.trim() });
+      saveSlices({ tt: db.tt }, 'Period added!', document.getElementById('tt-save'), 'Saving…').then(function () { busyActions.ttAdd = false; renderTeacherPlanner(p); });
+    };
+    p.querySelectorAll('[data-del-tt]').forEach(function (b) {
+      b.onclick = function () { db.tt = db.tt.filter(function (x) { return x.id !== b.getAttribute('data-del-tt'); }); saveSlices({ tt: db.tt }, 'Removed').then(function () { renderTeacherPlanner(p); }); };
+    });
+    document.getElementById('pl-form').onsubmit = function (e) {
+      e.preventDefault();
+      if (busyActions.plAdd) return;
+      busyActions.plAdd = true;
+      db.plan.unshift({ id: HK.uid('pl'), teacherId: session.id, date: document.getElementById('pl-dt').value, cls: document.getElementById('pl-cls').value, note: document.getElementById('pl-note').value.trim(), done: false });
+      saveSlices({ plan: db.plan }, 'Note saved!', document.getElementById('pl-save'), 'Saving…').then(function () { busyActions.plAdd = false; renderTeacherPlanner(p); });
+    };
+    p.querySelectorAll('[data-tog-pl]').forEach(function (cb) {
+      cb.onchange = function () {
+        var x = db.plan.find(function (y) { return y.id === cb.getAttribute('data-tog-pl'); });
+        if (x) x.done = cb.checked;
+        saveSlices({ plan: db.plan }); renderTeacherPlanner(p);
+      };
+    });
+    p.querySelectorAll('[data-del-pl]').forEach(function (b) {
+      b.onclick = function (e) { e.preventDefault(); db.plan = db.plan.filter(function (x) { return x.id !== b.getAttribute('data-del-pl'); }); saveSlices({ plan: db.plan }, 'Deleted').then(function () { renderTeacherPlanner(p); }); };
+    });
+  }
+
+  /* ── 5C. Driver Bus Duty: Trip Logs, Safety Checklist, Issue Reporter & Contacts ── */
+  function renderDriverBusDuty(p) {
+    var today = HK.todayISO();
+    var rec = getMyRecord() || {};
+    var logs = (db.vehicles || []).filter(function (v) { return v.driverId === session.id; }).slice(0, 12);
+    var chkKey = 'hk_bus_chk_' + session.id + '_' + today;
+    var chkState = {};
+    try { chkState = JSON.parse(localStorage.getItem(chkKey) || '{}'); } catch (e) {}
+    var checks = ['Fuel level checked', 'Brakes & clutch OK', 'Tyre air pressure OK', 'Horn & indicators working', 'First-aid kit inside bus', 'Clean seats & doors latch'];
+    var contacts = (db.students || []).filter(function (s) { return s.phone; }).slice(0, 20);
+
+    p.innerHTML =
+      '<div class="space-y-4">' +
+        '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">Live Bus Trip Status</h2>' +
+          '<p style="margin:0;font-size:13px;opacity:0.74;">Tap once to log today\'s bus run for ' + HK.esc(rec.vehicle || 'School Bus') + '.</p>' +
+          '<div class="flex-row" style="gap:8px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-trip="Started Morning Pickup">Start Morning Pickup</button>' +
+            '<button type="button" class="btn btn-success btn-sm" data-trip="Reached School Safely">Reached School</button>' +
+            '<button type="button" class="btn btn-gold btn-sm" data-trip="Started Afternoon Drop">Start Afternoon Drop</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-trip="All Students Dropped">Drop Complete</button>' +
+          '</div>' +
+          (logs.length ? '<div>' + logs.map(function (lg) {
+            return '<div class="t-student-row"><div><strong>' + HK.esc(lg.status) + '</strong><div style="font-size:12px;opacity:0.7;">' + HK.fmtDate(lg.date) + ' · ' + HK.esc(lg.time || '') + (lg.vehicle ? ' · ' + HK.esc(lg.vehicle) : '') + '</div></div></div>';
+          }).join('') + '</div>' : '<div class="empty-state">No trip logs recorded yet.</div>') +
+        '</section>' +
+        '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">Daily Bus Safety Checklist</h2>' +
+          '<div class="space-y-2">' + checks.map(function (c, i) {
+            var ck = !!chkState[i];
+            return '<label class="duty-check-row' + (ck ? ' done' : '') + '"><input type="checkbox" data-bchk="' + i + '"' + (ck ? ' checked' : '') + '/><span>' + c + '</span></label>';
+          }).join('') + '</div>' +
+        '</section>' +
+        '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">Report Fuel / Repair Issue</h2>' +
+          '<form id="iss-form" class="form-grid">' +
+            '<div class="field" style="grid-column:1 / -1;"><label>Issue / Fuel / Maintenance Note</label><input id="iss-txt" class="input" required placeholder="e.g. Diesel refill ₹2500 / Front tyre puncture"/></div>' +
+            '<div class="field"><button type="submit" id="iss-save" class="btn btn-danger btn-sm">Send Report to Office</button></div>' +
+          '</form>' +
+        '</section>' +
+        (contacts.length ? '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">Parent Contact Quick Dial</h2>' +
+          contacts.map(function (s) {
+            return '<div class="t-student-row"><div><strong>' + HK.esc(s.name) + '</strong><div style="font-size:12px;opacity:0.72;">' + HK.clsLabel(s.cls) + ' · ' + HK.esc(s.phone) + '</div></div>' +
+              '<a class="btn btn-success btn-sm" target="_blank" rel="noopener" href="' + HK.whatsappUrl(s.phone, 'Namaste from H.K. Hind School Bus (' + (rec.vehicle || '') + ') regarding ' + s.name) + '">WhatsApp</a></div>';
+          }).join('') +
+        '</section>' : '') +
+      '</div>';
+
+    p.querySelectorAll('[data-trip]').forEach(function (b) {
+      b.onclick = function () {
+        if (busyActions.tripLog) return;
+        busyActions.tripLog = true;
+        var st = HK.getClockState(db.settings);
+        db.vehicles.unshift({ id: HK.uid('tr'), driverId: session.id, driverName: rec.name || session.name, vehicle: rec.vehicle || '', route: rec.route || '', date: today, time: st.timeStr, status: b.getAttribute('data-trip') });
+        saveSlices({ vehicles: db.vehicles }, 'Trip logged!', b, 'Logging…').then(function () { busyActions.tripLog = false; renderDriverBusDuty(p); });
+      };
+    });
+    p.querySelectorAll('[data-bchk]').forEach(function (cb) {
+      cb.onchange = function () {
+        chkState[cb.getAttribute('data-bchk')] = cb.checked;
+        try { localStorage.setItem(chkKey, JSON.stringify(chkState)); } catch (e) {}
+        cb.parentElement.classList.toggle('done', cb.checked);
+      };
+    });
+    document.getElementById('iss-form').onsubmit = function (e) {
+      e.preventDefault();
+      if (busyActions.issAdd) return;
+      busyActions.issAdd = true;
+      db.issues.unshift({ id: HK.uid('is'), byId: session.id, byName: rec.name || session.name, role: 'Driver', date: today, text: document.getElementById('iss-txt').value.trim(), createdAt: Date.now() });
+      saveSlices({ issues: db.issues }, 'Reported to Principal Office!', document.getElementById('iss-save'), 'Sending…').then(function () { busyActions.issAdd = false; renderDriverBusDuty(p); });
+    };
+  }
+
+  /* ── 5D. General / Any Added Staff Duty Checklist & Logs ── */
+  function renderGeneralStaffDuty(p) {
+    var today = HK.todayISO();
+    var rec = getMyRecord() || {};
+    var theme = HK.detectStaffTheme(session.roleName || 'Staff', 'custom');
+    var myItems = (db.items || []).filter(function (x) { return x.staffId === session.id; });
+    var myLogs = (db.issues || []).filter(function (x) { return x.byId === session.id; }).slice(0, 12);
+
+    var defaults = theme.key === 'guard'
+      ? ['Open main gate on time', 'Check visitor entry register', 'Inspect campus boundary', 'Switch ON lights at 6 PM']
+      : theme.key === 'support'
+      ? ['Clean classrooms & corridors', 'Refill drinking water', 'Ring school period bells', 'Lock rooms after dismissal']
+      : ['Check daily assigned duty', 'Update register / logbook', 'Coordinate with Principal office'];
+
+    p.innerHTML =
+      '<div class="space-y-4">' +
+        '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">' + HK.esc(session.roleName || 'Staff') + ' Daily Checklist</h2>' +
+          '<div class="space-y-2">' + defaults.map(function (d, i) {
+            var k = 'hk_stf_chk_' + session.id + '_' + today + '_' + i;
+            var checked = false; try { checked = localStorage.getItem(k) === '1'; } catch (e) {}
+            return '<label class="duty-check-row' + (checked ? ' done' : '') + '"><input type="checkbox" data-schk="' + k + '"' + (checked ? ' checked' : '') + '/><span>' + d + '</span></label>';
+          }).join('') + '</div>' +
+          '<form id="st-tsk-form" class="flex-row" style="gap:8px;margin-top:8px;">' +
+            '<input id="st-tsk-in" class="input" style="flex:1;" required placeholder="Add your own task or reminder..."/>' +
+            '<button type="submit" id="st-tsk-btn" class="btn btn-primary btn-sm">Add</button>' +
+          '</form>' +
+          (myItems.length ? '<div class="space-y-2">' + myItems.map(function (it) {
+            return '<label class="duty-check-row' + (it.done ? ' done' : '') + '"><input type="checkbox" data-itog="' + HK.esc(it.id) + '"' + (it.done ? ' checked' : '') + '/><span style="flex:1;">' + HK.esc(it.title) + '</span><button type="button" class="btn btn-danger btn-sm" data-idel="' + HK.esc(it.id) + '">×</button></label>';
+          }).join('') + '</div>' : '') +
+        '</section>' +
+        '<section class="t-panel space-y-3">' +
+          '<h2 class="panel-title">' + (theme.key === 'guard' ? 'Visitor / Gate Log & Reports' : 'Daily Work Log / Report') + '</h2>' +
+          '<form id="st-log-form" class="form-grid">' +
+            '<div class="field" style="grid-column:1 / -1;"><label>Entry / Issue Note</label><input id="st-log-txt" class="input" required placeholder="' + (theme.key === 'guard' ? 'e.g. Visitor Ramesh Sharma met Principal (10:15 AM)' : 'Write update or issue for office...') + '"/></div>' +
+            '<div class="field"><button type="submit" id="st-log-btn" class="btn btn-gold btn-sm">Save Log</button></div>' +
+          '</form>' +
+          (myLogs.length ? '<div>' + myLogs.map(function (lg) {
+            return '<div class="t-student-row"><div><strong>' + HK.esc(lg.text) + '</strong><div style="font-size:12px;opacity:0.7;">' + HK.fmtDate(lg.date) + '</div></div></div>';
+          }).join('') + '</div>' : '<div class="empty-state">No entries yet.</div>') +
+        '</section>' +
+      '</div>';
+
+    p.querySelectorAll('[data-schk]').forEach(function (cb) {
+      cb.onchange = function () {
+        try { localStorage.setItem(cb.getAttribute('data-schk'), cb.checked ? '1' : '0'); } catch (e) {}
+        cb.parentElement.classList.toggle('done', cb.checked);
+      };
+    });
+    document.getElementById('st-tsk-form').onsubmit = function (e) {
+      e.preventDefault();
+      if (busyActions.stTask) return;
+      busyActions.stTask = true;
+      db.items.unshift({ id: HK.uid('it'), staffId: session.id, title: document.getElementById('st-tsk-in').value.trim(), done: false, date: today });
+      saveSlices({ items: db.items }, 'Task added!', document.getElementById('st-tsk-btn'), '…').then(function () { busyActions.stTask = false; renderGeneralStaffDuty(p); });
+    };
+    p.querySelectorAll('[data-itog]').forEach(function (cb) {
+      cb.onchange = function () {
+        var it = db.items.find(function (x) { return x.id === cb.getAttribute('data-itog'); });
+        if (it) it.done = cb.checked;
+        saveSlices({ items: db.items }); renderGeneralStaffDuty(p);
+      };
+    });
+    p.querySelectorAll('[data-idel]').forEach(function (b) {
+      b.onclick = function (e) { e.preventDefault(); db.items = db.items.filter(function (x) { return x.id !== b.getAttribute('data-idel'); }); saveSlices({ items: db.items }); renderGeneralStaffDuty(p); };
+    });
+    document.getElementById('st-log-form').onsubmit = function (e) {
+      e.preventDefault();
+      if (busyActions.stLog) return;
+      busyActions.stLog = true;
+      db.issues.unshift({ id: HK.uid('lg'), byId: session.id, byName: rec.name || session.name, role: session.roleName || 'Staff', date: today, text: document.getElementById('st-log-txt').value.trim(), createdAt: Date.now() });
+      saveSlices({ issues: db.issues }, 'Log saved!', document.getElementById('st-log-btn'), 'Saving…').then(function () { busyActions.stLog = false; renderGeneralStaffDuty(p); });
+    };
+  }
+
+  /* ── 6. Single-Month 3D Flip Calendar (Apr 2027 – Mar 2028) ── */
+  function renderYearlyCalendar(p) {
+    var entries = db.cal && db.cal.length ? db.cal : HK_DB.buildOptional2027Calendar();
+    p.innerHTML = '<div id="user-flip-cal"></div>';
+    HK.renderFlipCalendar(document.getElementById('user-flip-cal'), {
+      entries: entries,
+      allowDelete: false,
+      initialIndex: userCalMonthIdx,
+      onMonthChange: function (i) { userCalMonthIdx = i; },
+    });
   }
 
   /* ── 7. Students (Expanding Search Bar with zero-redraw filtering + Add Student + Calendar Modal) ── */
@@ -1098,6 +1414,8 @@
             '<div class="form-grid">' +
               '<div class="field"><label>Full Name</label><input id="pf-nm" class="input" required value="' + HK.esc(rec.name || session.name) + '"/></div>' +
               '<div class="field"><label>Phone</label><input id="pf-ph" class="input" value="' + HK.esc(rec.phone || '') + '"/></div>' +
+              '<div class="field"><label>ID Card Avatar</label><select id="pf-gd" class="select"><option value="">Auto-detect from name</option><option value="male"' + (rec.gender === 'male' ? ' selected' : '') + '>Male</option><option value="female"' + (rec.gender === 'female' ? ' selected' : '') + '>Female</option></select></div>' +
+              '<div class="field"><label>Blood Group (optional)</label><input id="pf-bg" class="input" value="' + HK.esc(rec.bloodGroup || '') + '" placeholder="e.g. O+, B+"/></div>' +
             '</div>' +
             (session.role === 'teacher' ?
               '<div class="form-grid">' +
@@ -1133,27 +1451,33 @@
       if (busyActions.pfSave) return;
       busyActions.pfSave = true;
       var btn = document.getElementById('pf-save');
+      var oldRecHash = idCardHash(rec);
       var newName = document.getElementById('pf-nm').value.trim();
       var newPh = document.getElementById('pf-ph').value.trim();
+      var newGd = document.getElementById('pf-gd').value;
+      var newBg = document.getElementById('pf-bg').value.trim().toUpperCase();
       var slices = {};
+      var updatedRec = null;
       if (session.role === 'teacher') {
         var t = db.teachers.find(function (x) { return x.id === session.id; });
         if (t) {
-          t.name = newName; t.phone = newPh;
+          t.name = newName; t.phone = newPh; t.gender = newGd; t.bloodGroup = newBg;
           t.subject = document.getElementById('pf-sb').value.trim();
           t.classes = document.getElementById('pf-cl').value.trim();
           t.qualification = document.getElementById('pf-ql').value.trim();
           slices.teachers = db.teachers;
+          updatedRec = t;
         }
       } else if (session.role === 'driver') {
         var d = db.drivers.find(function (x) { return x.id === session.id; });
-        if (d) { d.name = newName; d.phone = newPh; d.vehicle = document.getElementById('pf-vh').value.trim(); d.route = document.getElementById('pf-rt').value.trim(); slices.drivers = db.drivers; }
+        if (d) { d.name = newName; d.phone = newPh; d.gender = newGd; d.bloodGroup = newBg; d.vehicle = document.getElementById('pf-vh').value.trim(); d.route = document.getElementById('pf-rt').value.trim(); slices.drivers = db.drivers; updatedRec = d; }
       } else {
         var c = db.customStaff.find(function (x) { return x.id === session.id; });
-        if (c) { c.name = newName; c.phone = newPh; slices.customStaff = db.customStaff; }
+        if (c) { c.name = newName; c.phone = newPh; c.gender = newGd; c.bloodGroup = newBg; slices.customStaff = db.customStaff; updatedRec = c; }
       }
-      session.name = newName; HK.saveSession(session, true);
-      saveSlices(slices, 'Profile updated everywhere!', btn, 'Saving…').then(function () {
+      if (updatedRec) markIdCardUpdatedIfChanged(oldRecHash, updatedRec);
+      session.name = newName; HK.saveSession(session);
+      saveSlices(slices, 'Profile updated!', btn, 'Saving…').then(function () {
         busyActions.pfSave = false;
         render();
       });

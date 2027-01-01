@@ -28,7 +28,21 @@
               <div id="campus-sub">Classes running</div>
             </div>
           </div>
-          <div id="building-svg-wrap"></div>
+          <div class="campus-3d-wrap">
+            <div id="school-3d-canvas" aria-label="Interactive 3D model of H.K. Hind Public School">
+              <div class="campus-3d-loading">Loading 3D School Campus…</div>
+            </div>
+            <div class="campus-3d-hud">
+              <div class="campus-3d-bar">
+                <button type="button" class="campus-3d-btn active" data-3d-mode="auto">Auto</button>
+                <button type="button" class="campus-3d-btn" data-3d-mode="day">Day</button>
+                <button type="button" class="campus-3d-btn" data-3d-mode="night">Night &amp; Lights</button>
+                <button type="button" class="campus-3d-btn" data-3d-gate="toggle">Gate: Auto</button>
+                <button type="button" class="campus-3d-btn" data-3d-reset="1">Reset</button>
+              </div>
+              <div class="campus-3d-hint">Drag to rotate · Scroll/pinch to zoom</div>
+            </div>
+          </div>
         </section>
 
         <!-- Two 3D Magnetic Classroom Doors -->
@@ -106,8 +120,17 @@
       <footer class="site-footer">H.K. Hind Public School · Learn • Grow • Excel</footer>
     </div>
 
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
     <script src="./firebase.js"></script>
     <script src="./common.js"></script>
     <script src="./pages/home.js"></script>
+    <script type="module" src="./pages/school-3d.js"></script>
   </body>
 </html>

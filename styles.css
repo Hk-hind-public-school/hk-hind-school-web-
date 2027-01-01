@@ -52,62 +52,106 @@ img { max-width: 100%; }
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  contain: strict;
+  transform: translateZ(0);
+  will-change: background;
   transition: background 1000ms ease;
 }
 body[data-phase="morning"] .sky-layer {
-  background: linear-gradient(180deg, #ffedd5 0%, #fef3c7 26%, #dbeafe 66%, #eff6ff 100%);
+  background: linear-gradient(180deg, #60a5fa 0%, #bfdbfe 28%, #fde68a 68%, #ffedd5 100%);
 }
 body[data-phase="day"] .sky-layer {
-  background: linear-gradient(180deg, #7dd3fc 0%, #bae6fd 30%, #e0f2fe 65%, #fffbeb 100%);
+  background: linear-gradient(180deg, #0284c7 0%, #38bdf8 26%, #bae6fd 62%, #f0f9ff 100%);
 }
 body[data-phase="evening"] .sky-layer {
-  background: linear-gradient(180deg, #3b5998 0%, #9a7bb8 26%, #fdba74 62%, #fef3c7 100%);
+  background: linear-gradient(180deg, #1e3a8a 0%, #6d28d9 24%, #fb923c 62%, #fde68a 100%);
 }
 body[data-phase="night"] .sky-layer {
-  background: linear-gradient(180deg, #030b1c 0%, #071936 42%, #0d2b57 82%, #13396e 100%);
+  background: linear-gradient(180deg, #020617 0%, #061530 42%, #0c2347 78%, #123363 100%);
 }
 body[data-sunday="true"]:not([data-phase="night"]) .sky-layer {
-  background: linear-gradient(180deg, #a7f3d0 0%, #d1fae5 32%, #e0f2fe 70%, #fefce8 100%);
+  background: linear-gradient(180deg, #38bdf8 0%, #a7f3d0 42%, #e0f2fe 78%, #fefce8 100%);
 }
 body[data-phase="night"] { color: #f1f5f9; }
 
+.sky-horizon-glow {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: 0;
+  height: 36vh;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 100%, rgba(255, 251, 235, 0.55) 0%, rgba(255, 251, 235, 0) 70%);
+  transform: translate3d(0, calc(var(--scroll-p, 0) * 18px), 0);
+}
+body[data-phase="evening"] .sky-horizon-glow {
+  background: radial-gradient(ellipse at 65% 100%, rgba(251, 146, 60, 0.52) 0%, rgba(251, 146, 60, 0) 68%);
+}
+body[data-phase="night"] .sky-horizon-glow {
+  background: radial-gradient(ellipse at 50% 100%, rgba(56, 189, 248, 0.14) 0%, rgba(15, 23, 42, 0) 70%);
+}
+
 .sky-sun {
   position: absolute;
-  width: 118px;
-  height: 118px;
+  width: 122px;
+  height: 122px;
   border-radius: 9999px;
-  background: radial-gradient(circle, #fef08a 0%, #fbbf24 52%, rgba(245,158,11,0) 74%);
-  box-shadow: 0 0 80px 26px rgba(251, 191, 36, 0.36);
+  background: radial-gradient(circle, #ffffff 0%, #fef08a 26%, #fbbf24 58%, rgba(245,158,11,0) 76%);
+  box-shadow: 0 0 90px 30px rgba(251, 191, 36, 0.42);
   transition: top 1s ease, left 1s ease, opacity 1s ease;
-  animation: hkSunRise 1.6s ease-out both;
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -22px), 0);
+  will-change: transform;
 }
-body[data-phase="morning"] .sky-sun { top: 44%; left: 8%; opacity: 0.95; }
-body[data-phase="day"] .sky-sun { top: 7%; left: 72%; opacity: 1; }
+body[data-phase="morning"] .sky-sun { top: 42%; left: 9%; opacity: 0.96; }
+body[data-phase="day"] .sky-sun { top: 8%; left: 72%; opacity: 1; }
 body[data-phase="evening"] .sky-sun {
-  top: 46%; left: 74%; opacity: 0.95;
-  background: radial-gradient(circle, #fed7aa 0%, #f97316 55%, rgba(249,115,22,0) 76%);
+  top: 44%; left: 74%; opacity: 0.96;
+  background: radial-gradient(circle, #fef3c7 0%, #fdba74 34%, #ea580c 62%, rgba(249,115,22,0) 78%);
+  box-shadow: 0 0 110px 36px rgba(249, 115, 22, 0.45);
 }
-body[data-phase="night"] .sky-sun { top: 90%; left: 80%; opacity: 0; }
+body[data-phase="night"] .sky-sun { top: 92%; left: 80%; opacity: 0; }
 
 .sky-moon {
-  position: absolute; top: 10%; right: 10%; width: 74px; height: 74px; border-radius: 9999px;
-  background: radial-gradient(circle at 35% 35%, #fff 0%, #e2e8f0 60%, #94a3b8 100%);
-  box-shadow: 0 0 42px 12px rgba(226, 232, 240, 0.34);
+  position: absolute; top: 9%; right: 9%; width: 78px; height: 78px; border-radius: 9999px;
+  background: radial-gradient(circle at 34% 34%, #ffffff 0%, #f1f5f9 55%, #94a3b8 100%);
+  box-shadow: 0 0 48px 14px rgba(226, 232, 240, 0.36);
   opacity: 0; transition: opacity 900ms ease;
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -14px), 0);
+  will-change: transform;
 }
 body[data-phase="night"] .sky-moon { opacity: 1; }
 
-.sky-stars { position: absolute; inset: 0; opacity: 0; transition: opacity 900ms ease; }
+.sky-stars {
+  position: absolute; inset: 0; opacity: 0; transition: opacity 900ms ease;
+  transform: translate3d(0, calc(var(--scroll-p, 0) * -12px), 0);
+  will-change: transform;
+}
 body[data-phase="night"] .sky-stars { opacity: 1; }
 .sky-star { position: absolute; border-radius: 9999px; background: #fff; animation: hkTwinkle 3.2s ease-in-out infinite; }
 
 .sky-cloud {
-  position: absolute; background: rgba(255,255,255,0.72); border-radius: 9999px;
-  filter: blur(1px); box-shadow: 0 8px 20px rgba(7,39,84,0.06);
+  position: absolute;
+  left: 0;
+  color: rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(-24vw, 0, 0);
+  filter: drop-shadow(0 10px 18px rgba(7, 39, 84, 0.08));
 }
-body[data-phase="night"] .sky-cloud { background: rgba(148,163,184,0.12); }
+.sky-cloud .cloud-svg { display: block; height: auto; width: 100%; }
+.sky-cloud.cloud-lg { width: 280px; opacity: 0.9; }
+.sky-cloud.cloud-md { width: 205px; opacity: 0.78; }
+.sky-cloud.cloud-sm { width: 160px; opacity: 0.65; }
+body[data-phase="morning"] .sky-cloud { color: rgba(255, 247, 237, 0.88); }
+body[data-phase="evening"] .sky-cloud { color: rgba(254, 215, 170, 0.66); }
+body[data-phase="night"] .sky-cloud { color: rgba(148, 163, 184, 0.14); filter: none; }
 
-.sky-hills { position: fixed; left: 0; right: 0; bottom: 0; height: 120px; pointer-events: none; z-index: 0; opacity: 0.45; }
+.sky-hills {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 120px;
+  pointer-events: none; z-index: 0; opacity: 0.5;
+  transform: translate3d(0, calc(var(--scroll-p, 0) * 20px), 0);
+  will-change: transform;
+}
 
 /* =========================================================
    App Shell & Glassmorphism Surfaces
@@ -1460,12 +1504,475 @@ body[data-phase="night"] .t-student-row { border-bottom-color: rgba(255, 255, 25
   .search-expand.open { width: min(220px, 68vw); }
 }
 
+/* =========================================================
+   Interactive 3D School Campus Viewport (home.html)
+   ========================================================= */
+.campus-3d-wrap {
+  position: relative;
+  width: 100%;
+  height: clamp(320px, 50vw, 490px);
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid rgba(7, 39, 84, 0.14);
+  background: linear-gradient(180deg, #bae6fd 0%, #e0f2fe 58%, #dcfce7 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 18px 40px -18px rgba(7,39,84,0.34);
+  touch-action: pan-y;
+}
+body[data-phase="night"] .campus-3d-wrap {
+  background: linear-gradient(180deg, #020617 0%, #0f172a 60%, #111827 100%);
+  border-color: rgba(251, 191, 36, 0.25);
+}
+#school-3d-canvas {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  z-index: 1;
+  cursor: grab;
+  touch-action: none;
+}
+#school-3d-canvas:active { cursor: grabbing; }
+.campus-3d-hud {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.campus-3d-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(7, 39, 84, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  pointer-events: auto;
+}
+.campus-3d-btn {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 160ms ease, color 160ms ease;
+}
+.campus-3d-btn:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.campus-3d-btn.active { background: #fbbf24; color: #072754; }
+.campus-3d-hint {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(7, 39, 84, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.campus-3d-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #072754;
+  font-weight: 700;
+  font-size: 13px;
+  z-index: 2;
+}
+body[data-phase="night"] .campus-3d-loading { color: #fef3c7; }
+@media (max-width: 600px) {
+  .campus-3d-wrap { height: 320px; border-radius: 16px; }
+  .campus-3d-hint { display: none; }
+}
+
+/* =========================================================
+   Single-Month 3D Flip Calendar with Festival Art
+   ========================================================= */
+.fcal-shell { display: flex; flex-direction: column; gap: 14px; }
+.fcal-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(7, 39, 84, 0.12);
+}
+body[data-phase="night"] .fcal-nav { background: rgba(15, 36, 72, 0.85); border-color: rgba(147, 197, 253, 0.22); }
+.fcal-nav-btn {
+  border: 1px solid rgba(7, 39, 84, 0.16);
+  background: #072754;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12.5px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 140ms ease, background 140ms ease;
+}
+.fcal-nav-btn:hover { background: #1d4ed8; }
+.fcal-nav-btn:active { transform: scale(0.96); }
+.fcal-pills {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+}
+.fcal-pills::-webkit-scrollbar { display: none; }
+.fcal-pill {
+  border: 0;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 11px;
+  border-radius: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 180ms ease, color 180ms ease;
+}
+.fcal-pill:hover { background: rgba(7, 39, 84, 0.08); color: #072754; }
+.fcal-pill.active { background: #f59e0b; color: #072754; }
+body[data-phase="night"] .fcal-pill { color: #cbd5e1; }
+body[data-phase="night"] .fcal-pill.active { color: #072754; }
+
+.fcal-stage {
+  position: relative;
+  perspective: 1400px;
+  min-height: 520px;
+}
+.fcal-page {
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #ffffff;
+  color: #0b2244;
+  border: 1px solid rgba(7, 39, 84, 0.14);
+  box-shadow: 0 22px 48px -20px rgba(7, 39, 84, 0.28), 0 8px 0 -4px #f1f5f9, 0 12px 0 -8px #e2e8f0;
+  transform-origin: top center;
+  backface-visibility: hidden;
+}
+body[data-phase="night"] .fcal-page {
+  background: #0f2448;
+  color: #f1f5f9;
+  border-color: rgba(147, 197, 253, 0.24);
+  box-shadow: 0 22px 48px -20px rgba(0, 0, 0, 0.65);
+}
+.fcal-page.flip-out-next {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 3;
+  animation: hkCalFlipOutNext 480ms cubic-bezier(0.32, 0.72, 0.22, 1) forwards;
+}
+.fcal-page.flip-in-next {
+  animation: hkCalFlipInNext 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.fcal-page.flip-out-prev {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 3;
+  animation: hkCalFlipOutPrev 480ms cubic-bezier(0.32, 0.72, 0.22, 1) forwards;
+}
+.fcal-page.flip-in-prev {
+  animation: hkCalFlipInPrev 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes hkCalFlipOutNext {
+  0% { transform: rotateX(0deg); opacity: 1; }
+  100% { transform: rotateX(-86deg) translateY(-18px); opacity: 0; }
+}
+@keyframes hkCalFlipInNext {
+  0% { transform: rotateX(28deg) scale(0.97); opacity: 0.35; }
+  100% { transform: rotateX(0deg) scale(1); opacity: 1; }
+}
+@keyframes hkCalFlipOutPrev {
+  0% { transform: rotateX(0deg); opacity: 1; }
+  100% { transform: rotateX(72deg) translateY(20px); opacity: 0; }
+}
+@keyframes hkCalFlipInPrev {
+  0% { transform: rotateX(-30deg) scale(0.97); opacity: 0.35; }
+  100% { transform: rotateX(0deg) scale(1); opacity: 1; }
+}
+
+.fcal-sheet-head {
+  background: linear-gradient(135deg, #072754, #1d4ed8);
+  color: #ffffff;
+  padding: 12px 22px 18px;
+  border-bottom: 3px solid #f59e0b;
+}
+.fcal-ring-row {
+  display: flex;
+  justify-content: space-around;
+  margin-bottom: 10px;
+}
+.fcal-ring-row span {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #e2e8f0;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4), 0 -4px 0 -2px #94a3b8;
+}
+.fcal-month-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.fcal-year-tag { font-size: 11.5px; font-weight: 600; color: #fde68a; letter-spacing: 0.08em; }
+.fcal-month-name { margin: 2px 0 0; font-family: var(--font-display); font-size: clamp(26px, 4vw, 34px); font-weight: 700; line-height: 1.08; }
+.fcal-event-count { font-size: 12.5px; font-weight: 700; color: rgba(255,255,255,0.9); }
+
+.fcal-dow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  background: #f8fafc;
+  border-bottom: 1px solid rgba(7, 39, 84, 0.1);
+}
+body[data-phase="night"] .fcal-dow { background: rgba(255,255,255,0.06); border-bottom-color: rgba(255,255,255,0.12); }
+.fcal-dow span {
+  text-align: center;
+  padding: 10px 4px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #475569;
+  letter-spacing: 0.04em;
+}
+body[data-phase="night"] .fcal-dow span { color: #cbd5e1; }
+.fcal-dow span:first-child { color: #be123c; }
+
+.fcal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  padding: 12px;
+}
+.fcal-box {
+  min-height: 78px;
+  border-radius: 12px;
+  border: 1px solid rgba(7, 39, 84, 0.1);
+  background: #f8fafc;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+.fcal-box:not(.empty):hover { transform: translateY(-2px); box-shadow: 0 8px 16px -8px rgba(7,39,84,0.2); }
+.fcal-box.empty { background: transparent; border-color: transparent; }
+.fcal-box.sun { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
+.fcal-box.holiday { background: linear-gradient(150deg, #ecfdf5, #fefce8); border-color: #6ee7b7; color: #065f46; }
+.fcal-box.exam { background: #fff1f2; border-color: #fda4af; color: #9f1239; }
+.fcal-box.event, .fcal-box.function { background: #eff6ff; border-color: #93c5fd; color: #1e40af; }
+.fcal-box.is-today { outline: 2.5px solid #f59e0b; outline-offset: -1px; }
+body[data-phase="night"] .fcal-box:not(.holiday):not(.exam):not(.sun):not(.event):not(.function):not(.empty) {
+  background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.12); color: #f8fafc;
+}
+.fcal-num-row { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.fcal-num { font-size: 13.5px; font-weight: 800; }
+.fcal-today-tag { font-size: 8.5px; font-weight: 800; background: #f59e0b; color: #072754; padding: 1px 4px; border-radius: 4px; }
+.fcal-art-wrap { display: flex; justify-content: center; margin: 2px 0; }
+.fcal-art { width: 32px; height: 32px; display: block; }
+.fcal-ev-name { font-size: 9.5px; font-weight: 700; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fcal-sun-lbl { font-size: 9.5px; font-weight: 700; opacity: 0.72; }
+
+.fcal-fest-wrap {
+  padding: 14px 16px 18px;
+  border-top: 1px solid rgba(7, 39, 84, 0.1);
+  background: #f8fafc;
+}
+body[data-phase="night"] .fcal-fest-wrap { background: rgba(4, 25, 56, 0.45); border-top-color: rgba(255,255,255,0.12); }
+.fcal-fest-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.72; margin-bottom: 10px; }
+.fcal-fest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.fcal-fest-card {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border-radius: 14px; background: #ffffff; border: 1px solid rgba(7, 39, 84, 0.1);
+}
+body[data-phase="night"] .fcal-fest-card { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.14); }
+.fcal-fest-svg { width: 42px; height: 42px; flex-shrink: 0; }
+.fcal-del { border: 0; background: transparent; color: #be123c; font-weight: 800; font-size: 18px; cursor: pointer; padding: 4px; }
+
+@media (max-width: 640px) {
+  .fcal-nav-btn { padding: 8px 10px; font-size: 11px; }
+  .fcal-grid { gap: 4px; padding: 8px; }
+  .fcal-box { min-height: 58px; padding: 4px; border-radius: 9px; }
+  .fcal-num { font-size: 11.5px; }
+  .fcal-art { width: 22px; height: 22px; }
+  .fcal-ev-name { font-size: 8px; }
+  .fcal-today-tag { display: none; }
+}
+
+/* =========================================================
+   Realistic Staff ID Card & One-Time Update Banner
+   ========================================================= */
+.real-idc {
+  position: relative;
+  width: min(336px, 92vw);
+  margin: 0 auto;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #ffffff;
+  color: #0b2244;
+  border: 2px solid var(--idc-accent, #f59e0b);
+  box-shadow: 0 28px 60px -20px rgba(4, 25, 56, 0.45), inset 0 1px 0 rgba(255,255,255,0.9);
+  animation: hkIdCardPop 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes hkIdCardPop {
+  0% { opacity: 0; transform: perspective(900px) rotateY(-18deg) scale(0.9); }
+  100% { opacity: 1; transform: perspective(900px) rotateY(0deg) scale(1); }
+}
+.real-idc-slot {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 56px;
+  height: 9px;
+  border-radius: 9999px;
+  background: rgba(255,255,255,0.42);
+  box-shadow: inset 0 2px 3px rgba(0,0,0,0.3);
+  z-index: 2;
+}
+.real-idc-top {
+  background: linear-gradient(135deg, var(--idc-c1, #072754), var(--idc-c2, #1d4ed8));
+  color: #ffffff;
+  padding: 28px 16px 14px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border-bottom: 4px solid var(--idc-accent, #f59e0b);
+}
+.real-idc-logo {
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
+  background: #fff;
+  padding: 4px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.real-idc-school { font-family: var(--font-display); font-size: 16.5px; font-weight: 700; line-height: 1.15; }
+.real-idc-sub { font-size: 10.5px; opacity: 0.85; margin-top: 2px; }
+.real-idc-band {
+  background: var(--idc-bg, #f8fafc);
+  color: var(--idc-c1, #072754);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  text-align: center;
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(7, 39, 84, 0.08);
+}
+.real-idc-body { padding: 16px 18px 14px; text-align: center; display: flex; flex-direction: column; gap: 10px; }
+.real-idc-avatar-wrap {
+  width: 108px;
+  height: 108px;
+  margin: 0 auto;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 3px solid var(--idc-accent, #f59e0b);
+  box-shadow: 0 10px 22px -10px rgba(7,39,84,0.35);
+}
+.idc-avatar-svg { width: 100%; height: 100%; display: block; }
+.real-idc-name { margin: 2px 0 0; font-family: var(--font-display); font-size: 21px; font-weight: 700; color: #072754; line-height: 1.18; }
+.real-idc-role { font-size: 12px; font-weight: 700; color: #1d4ed8; }
+.real-idc-details { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; }
+.real-idc-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #f8fafc;
+  font-size: 12px;
+  text-align: left;
+}
+.real-idc-row span { color: #64748b; font-weight: 600; flex-shrink: 0; }
+.real-idc-row strong { color: #072754; text-align: right; word-break: break-word; }
+.idc-theme-art { margin-top: 2px; }
+.real-idc-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 10px;
+  margin-top: 4px;
+  border-top: 1px dashed rgba(7, 39, 84, 0.2);
+}
+
+.idc-footer-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #072754, #1e3a8a);
+  color: #fff;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  margin-top: 16px;
+}
+
+.idc-update-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(520px, calc(100vw - 24px));
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #072754;
+  color: #fff;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 22px 44px -14px rgba(2, 8, 23, 0.65);
+  animation: hkFadeUp 260ms ease both;
+}
+
+/* Role Utility Checklists & Rows */
+.duty-check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(7, 39, 84, 0.04);
+  border: 1px solid rgba(7, 39, 84, 0.08);
+  cursor: pointer;
+}
+body[data-phase="night"] .duty-check-row { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.12); }
+.duty-check-row input[type="checkbox"] { width: 19px; height: 19px; accent-color: #059669; cursor: pointer; }
+.duty-check-row.done span { text-decoration: line-through; opacity: 0.62; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
 @media print {
-  .sky-layer, .sky-hills, .school-header, .admin-sidebar, .no-print, .toast-wrap, .site-footer { display: none !important; }
+  .sky-layer, .sky-hills, .school-header, .admin-sidebar, .no-print, .toast-wrap, .site-footer, .idc-update-bar { display: none !important; }
   body { background: #fff !important; color: #0f172a !important; }
   .glass, .glass-strong, .panel, .person-card, .t-panel, .t-status-card { background: #fff !important; box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
 }

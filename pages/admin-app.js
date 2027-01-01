@@ -1343,99 +1343,47 @@
   }
 
   /* =========================================================
-     11. YEARLY CALENDAR (calendar.html) — Full Apr 2027 – Mar 2028 + Festival Graphics
+     11. YEARLY CALENDAR (calendar.html) — Single-Month 3D Flip Calendar + Festival Art
      ========================================================= */
+  var calMonthIdx = null;
   function renderCalendar(el) {
-    // Combine saved events with default 2027-28 holidays if calendar is empty
     var entries = db.cal.length ? db.cal : HK_DB.buildOptional2027Calendar();
-    var byDate = {};
-    entries.forEach(function (ev) {
-      if (!byDate[ev.date]) byDate[ev.date] = [];
-      byDate[ev.date].push(ev);
-    });
-
-    var months = [];
-    for (var i = 0; i < 12; i++) {
-      var m = (3 + i) % 12; // April (3) -> March (2)
-      var y = i < 9 ? 2027 : 2028;
-      months.push({ y: y, m: m });
-    }
-
-    var monthsHtml = months.map(function (mo) {
-      var firstDow = new Date(mo.y, mo.m, 1).getDay();
-      var daysCount = new Date(mo.y, mo.m + 1, 0).getDate();
-      var prefix = mo.y + '-' + HK.pad(mo.m + 1) + '-';
-      var cells = [];
-      for (var b = 0; b < firstDow; b++) cells.push('<div class="cal-day-cell empty"></div>');
-      var monthEvents = [];
-      var seenNames = {};
-      for (var d = 1; d <= daysCount; d++) {
-        var iso = prefix + HK.pad(d);
-        var evs = byDate[iso] || [];
-        var isSun = new Date(mo.y, mo.m, d).getDay() === 0;
-        var cls = evs.length ? evs[0].type : isSun ? 'sun' : '';
-        var tip = evs.map(function (e) { return e.name; }).join(', ') || (isSun ? 'Sunday' : '');
-        cells.push('<div class="cal-day-cell ' + cls + '" title="' + HK.esc(tip) + '">' + d + '</div>');
-        evs.forEach(function (ev) {
-          var key = ev.name + '|' + ev.type;
-          if (ev.type === 'exam' && seenNames[key]) return;
-          seenNames[key] = true;
-          monthEvents.push(ev);
-        });
-      }
-
-      var festHtml = monthEvents.length
-        ? '<div class="cal-fest-list">' + monthEvents.map(function (ev) {
-            return '<div class="cal-fest-row">' +
-              HK.festivalGraphic(ev.name, ev.type) +
-              '<div style="min-width:0;flex:1;"><div style="font-weight:800;line-height:1.2;">' + HK.esc(ev.name) + '</div><div style="font-size:10.5px;opacity:0.72;">' + HK.fmtDate(ev.date) + ' · ' + HK.esc(ev.type) + '</div></div>' +
-              (db.cal.length ? '<button type="button" data-dca="' + HK.esc(ev.id) + '" style="border:0;background:transparent;color:#be123c;font-weight:800;cursor:pointer;font-size:15px;" title="Remove">×</button>' : '') +
-            '</div>';
-          }).join('') + '</div>'
-        : '<div style="font-size:11.5px;opacity:0.6;text-align:center;padding:4px 0;">Regular school days</div>';
-
-      return '<article class="cal-month-card">' +
-        '<div class="cal-month-head"><span class="cal-month-title">' + HK.MONS_FULL[mo.m] + ' ' + mo.y + '</span><span class="chip chip-amber">' + monthEvents.length + '</span></div>' +
-        '<div>' +
-          '<div class="att-cal-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>' +
-          '<div class="att-cal-grid">' + cells.join('') + '</div>' +
-        '</div>' +
-        festHtml +
-      '</article>';
-    }).join('');
 
     el.innerHTML =
-      heroBanner('Session 2027 – 2028', 'Yearly Calendar (Apr 2027 – Mar 2028)', 'Full academic year with Indian holidays, festivals, exams & school functions.',
+      heroBanner('Session 2027 – 2028', 'Academic Calendar (Apr 2027 – Mar 2028)', 'Flip month-by-month with page-turn sound & illustrated Indian festivals, holidays & exams.',
         '<button type="button" id="load-hol" class="btn btn-gold">Load / Reset 2027-28 Holidays</button>') +
       '<section class="panel glass-strong space-y-3">' +
-        '<div class="flex-row" style="font-size:12px;font-weight:700;">' +
-          '<span><i class="leg-dot" style="background:#d1fae5;border:1px solid #6ee7b7;"></i>Holiday / Festival</span>' +
-          '<span><i class="leg-dot" style="background:#ffe4e6;border:1px solid #fda4af;"></i>Exam</span>' +
-          '<span><i class="leg-dot" style="background:#dbeafe;border:1px solid #93c5fd;"></i>Event / Function</span>' +
-          '<span><i class="leg-dot" style="background:#fee2e2;border:1px solid #fca5a5;"></i>Sunday</span>' +
-        '</div>' +
         '<form id="ca-form" class="form-grid">' +
           '<div class="field"><label>Date</label><input id="ca-dt" type="date" class="input" required value="2027-04-15"/></div>' +
           '<div class="field"><label>Event / Festival Name</label><input id="ca-nm" class="input" required placeholder="e.g. Diwali / Annual Day"/></div>' +
           '<div class="field"><label>Type</label><select id="ca-tp" class="select"><option value="holiday">Holiday</option><option value="exam">Exam</option><option value="event">Event</option><option value="function">Function</option></select></div>' +
-          '<div class="field" style="justify-content:flex-end;"><button type="submit" class="btn btn-primary">+ Add Event</button></div>' +
+          '<div class="field" style="justify-content:flex-end;"><button type="submit" id="ca-add-btn" class="btn btn-primary">+ Add Event</button></div>' +
         '</form>' +
       '</section>' +
-      '<section class="cal-months-grid">' + monthsHtml + '</section>';
+      '<div id="admin-flip-cal"></div>';
+
+    HK.renderFlipCalendar(document.getElementById('admin-flip-cal'), {
+      entries: entries,
+      allowDelete: !!db.cal.length,
+      initialIndex: calMonthIdx,
+      onMonthChange: function (i) { calMonthIdx = i; },
+      onDelete: function (id) {
+        db.cal = db.cal.filter(function (x) { return x.id !== id; });
+        save({ cal: db.cal }, 'Removed').then(renderPage);
+      },
+    });
 
     document.getElementById('load-hol').onclick = function () {
       db.cal = HK_DB.buildOptional2027Calendar();
-      save({ cal: db.cal }, '2027-28 Holidays & Exams loaded!').then(renderPage);
+      save({ cal: db.cal }, '2027-28 Holidays & Exams loaded!', this, 'Loading…').then(renderPage);
     };
     document.getElementById('ca-form').onsubmit = function (e) {
       e.preventDefault();
       if (!db.cal.length) db.cal = HK_DB.buildOptional2027Calendar();
+      var btn = document.getElementById('ca-add-btn');
       db.cal.push({ id: HK.uid('cd'), date: document.getElementById('ca-dt').value, name: document.getElementById('ca-nm').value.trim(), type: document.getElementById('ca-tp').value });
-      save({ cal: db.cal }, 'Event added!').then(renderPage);
+      save({ cal: db.cal }, 'Event added!', btn, 'Adding…').then(renderPage);
     };
-    el.querySelectorAll('[data-dca]').forEach(function (b) {
-      b.onclick = function () { db.cal = db.cal.filter(function (x) { return x.id !== b.getAttribute('data-dca'); }); save({ cal: db.cal }, 'Removed').then(renderPage); };
-    });
   }
 
   /* =========================================================
